@@ -7,6 +7,10 @@
  * Solo se usan si CONFIG.datosDemo es true. Se marcan con demo: true.
  */
 window.DEMO = {
+  // Subir este número cuando cambien los datos de ejemplo o el menú del demo:
+  // los celulares que ya abrieron el demo lo recargan solos (solo pedidos de ejemplo).
+  version: 2,
+
   pedidos: [
     // [destino, mesa, [[productoId, cantidad]...], pago, cajero]
     // pago: null (pendiente) | "cuenta" | [["cuenta", monto], ["cuenta", "resto"]]

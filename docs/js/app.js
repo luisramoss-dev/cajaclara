@@ -1251,9 +1251,11 @@
       if (!MODO_DEMO) { if (demo.length) await quitarPedidosDemo(demo); return; }
       if (todos.some((p) => p.demo !== true)) return; // hay pedidos reales: nunca se mezcla el ejemplo
       const j = jornadaActual();
-      if (todos.some((p) => p.jornada === j)) return;
+      const versionVieja = (await DB.ajuste("demoVersion", 1)) !== DEMO.version;
+      if (todos.some((p) => p.jornada === j) && !versionVieja) return;
       await quitarPedidosDemo(demo);
       await DEMO.cargar({ jornada: j, productoPorId, envio: ENVIO, textoPago: (partes) => partesTxt({ partes }) });
+      await DB.fijarAjuste("demoVersion", DEMO.version);
     });
   }
 
@@ -1403,6 +1405,7 @@
         for (const r of await DB.todos("respaldos")) await DB.borrar("respaldos", r.id);
         await DB.fijarAjuste("primerUso", Date.now());
         await DEMO.cargar({ jornada: jornadaActual(), productoPorId, envio: ENVIO, textoPago: (partes) => partesTxt({ partes }) });
+        await DB.fijarAjuste("demoVersion", DEMO.version);
       });
       S.carrito.clear(); S.agregarA = null; S.cierreGrupo = null; S.cierreJornada = null; S.ajustesAbiertos = false;
       await cargarAjustes(); await cargarTodo();
