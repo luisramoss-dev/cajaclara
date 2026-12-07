@@ -1,0 +1,80 @@
+/*
+ * SERVICE WORKER: guarda la app en el celular para que abra sin internet.
+ *
+ * Cómo se actualiza (no hay que tocar este archivo al cambiar precios):
+ *  - Los archivos de la app (index.html, js/*.js como config.js, css, manifest) se piden
+ *    PRIMERO A INTERNET, revisando con el servidor si cambiaron (cache "no-cache").
+ *    Si llegan, se usan y se guarda la copia nueva. Así un precio nuevo en config.js
+ *    entra la próxima vez que se abra la app con internet.
+ *  - Si no hay internet, o la red tarda más de 3 segundos, se usa la copia guardada.
+ *    Si la respuesta llega después, igual actualiza la copia para la próxima vez.
+ *  - Íconos y letra (no cambian) se sirven desde lo guardado.
+ *  - La app registra este archivo con updateViaCache "none": el navegador revisa sw.js
+ *    en la red cada vez, sin usar copias viejas.
+ */
+// Una caja de archivos por sitio (el demo y cada restaurante comparten el origen github.io).
+const CACHE = "cajaclara:" + new URL(self.registration.scope).pathname;
+const ESPERA_RED_MS = 3000;
+const ARCHIVOS = [
+  "./", "index.html", "manifest.webmanifest", "css/app.css",
+  "js/config.js", "js/db.js", "js/migraciones.js", "js/demo.js", "js/app.js",
+  "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png"
+];
+
+self.addEventListener("install", (e) => {
+  e.waitUntil(
+    caches.open(CACHE)
+      .then((c) => c.addAll(ARCHIVOS.map((u) => new Request(u, { cache: "reload" }))))
+      .then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener("activate", (e) => {
+  e.waitUntil(
+    // Solo se borra la caja vieja sin nombre de sitio ("cajaclara"); nunca las de otros sitios.
+    caches.delete("cajaclara")
+      .then(() => self.clients.claim())
+  );
+});
+
+const esDeLaApp = (url) =>
+  url.origin === self.location.origin && !/\/icons\//.test(url.pathname);
+
+// Cada archivo de la app se guarda UNA sola vez, con su dirección sin "?…": nunca hay dos copias
+// del mismo archivo. (La letra de Google Fonts sí conserva su "?…", porque ahí va el nombre de la letra.)
+const clave = (req) => {
+  const u = new URL(req.url);
+  if (u.origin === self.location.origin) u.search = "";
+  u.hash = "";
+  return u.href;
+};
+
+function guardar(req, res) {
+  if (res && (res.ok || res.type === "opaque")) {
+    const copia = res.clone();
+    caches.open(CACHE).then((c) => c.put(clave(req), copia));
+  }
+  return res;
+}
+
+// Red primero, con límite de espera; si falla, lo guardado.
+function redPrimero(req) {
+  const desdeRed = fetch(req, { cache: "no-cache" }).then((res) => guardar(req, res));
+  const guardado = () => caches.open(CACHE).then((c) => c.match(clave(req))
+    .then((hit) => hit || (req.mode === "navigate" ? c.match(new URL("index.html", self.registration.scope).href) : undefined)));
+  const limite = new Promise((ok) => setTimeout(ok, ESPERA_RED_MS)).then(guardado);
+  return Promise.race([desdeRed.catch(guardado), limite.then((r) => r || desdeRed)])
+    .then((r) => r || desdeRed)
+    .catch(() => guardado());
+}
+
+// Lo guardado primero (íconos, letra de Google Fonts).
+function guardadoPrimero(req) {
+  return caches.open(CACHE).then((c) => c.match(clave(req))).then((hit) => hit || fetch(req).then((res) => guardar(req, res)));
+}
+
+self.addEventListener("fetch", (e) => {
+  if (e.request.method !== "GET") return;
+  const url = new URL(e.request.url);
+  e.respondWith(esDeLaApp(url) ? redPrimero(e.request) : guardadoPrimero(e.request));
+});
