@@ -8,7 +8,7 @@
  *    entra la próxima vez que se abra la app con internet.
  *  - Si no hay internet, o la red tarda más de 3 segundos, se usa la copia guardada.
  *    Si la respuesta llega después, igual actualiza la copia para la próxima vez.
- *  - Íconos y letra (no cambian) se sirven desde lo guardado.
+ *  - Íconos y letras (fonts/, guardadas dentro del sitio) no cambian: se sirven desde lo guardado.
  *  - La app registra este archivo con updateViaCache "none": el navegador revisa sw.js
  *    en la red cada vez, sin usar copias viejas.
  */
@@ -18,7 +18,8 @@ const ESPERA_RED_MS = 3000;
 const ARCHIVOS = [
   "./", "index.html", "manifest.webmanifest", "css/app.css",
   "js/config.js", "js/db.js", "js/migraciones.js", "js/demo.js", "js/app.js",
-  "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png"
+  "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png",
+  "fonts/bricolage-grotesque.woff2", "fonts/atkinson-hyperlegible-400.woff2", "fonts/atkinson-hyperlegible-700.woff2"
 ];
 
 self.addEventListener("install", (e) => {
@@ -38,10 +39,10 @@ self.addEventListener("activate", (e) => {
 });
 
 const esDeLaApp = (url) =>
-  url.origin === self.location.origin && !/\/icons\//.test(url.pathname);
+  url.origin === self.location.origin && !/\/(icons|fonts)\//.test(url.pathname);
 
 // Cada archivo de la app se guarda UNA sola vez, con su dirección sin "?…": nunca hay dos copias
-// del mismo archivo. (La letra de Google Fonts sí conserva su "?…", porque ahí va el nombre de la letra.)
+// del mismo archivo.
 const clave = (req) => {
   const u = new URL(req.url);
   if (u.origin === self.location.origin) u.search = "";
@@ -68,7 +69,7 @@ function redPrimero(req) {
     .catch(() => guardado());
 }
 
-// Lo guardado primero (íconos, letra de Google Fonts).
+// Lo guardado primero (íconos y letras).
 function guardadoPrimero(req) {
   return caches.open(CACHE).then((c) => c.match(clave(req))).then((hit) => hit || fetch(req).then((res) => guardar(req, res)));
 }

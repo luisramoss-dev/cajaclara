@@ -1,34 +1,35 @@
 /*
  * DATOS DE EJEMPLO
  * 15 pedidos de una noche: 10 pagados y 5 pendientes.
- *  - #009 y #013 están pendientes y valen lo mismo ($38.000): "Buscar pago" muestra los dos.
- *  - #011 ($31.000, domicilio con envío) + #015 ($20.000) = $51.000: una sola transferencia por dos pedidos.
+ *  - #009 y #013 están pendientes y valen lo mismo ($36.000): "Buscar pago" muestra los dos.
+ *  - #011 ($29.000, domicilio con envío) + #015 ($19.000) = $48.000: una sola transferencia por dos pedidos.
  *  - #005 se pagó dividido: parte en efectivo y parte a Nequi.
+ *  - Hay productos con tamaño ("p-hawaiana@M" = Pizza hawaiana M).
  * Solo se usan si CONFIG.datosDemo es true. Se marcan con demo: true.
  */
 window.DEMO = {
   // Subir este número cuando cambien los datos de ejemplo o el menú del demo:
   // los celulares que ya abrieron el demo lo recargan solos (solo pedidos de ejemplo).
-  version: 2,
+  version: 3,
 
   pedidos: [
-    // [destino, mesa, [[productoId, cantidad]...], pago, cajero]
+    // [destino, mesa, [[productoId o "id@tamaño", cantidad]...], pago, cajero]
     // pago: null (pendiente) | "cuenta" | [["cuenta", monto], ["cuenta", "resto"]]
-    ["mesa", 3,      [["h-especial", 2], ["j-leche", 2]],             "efectivo",    "andrea"],
-    ["llevar", 0,    [["h-doble", 1], ["j-coco", 1]],                 "nequi",       "andrea"],
-    ["domicilio", 0, [["p-gourmet", 1]],                              "bancolombia", "carlos"],
-    ["mesa", 5,      [["d-suizo", 2], ["j-agua", 2]],                 "datafono",    "carlos"],
-    ["llevar", 0,    [["g-mixto", 1]],                                [["efectivo", 10000], ["nequi", "resto"]], "andrea"],
-    ["mesa", 1,      [["h-casa", 1], ["j-leche", 1]],             "efectivo",    "carlos"],
-    ["domicilio", 0, [["h-sencilla", 3], ["j-limonada", 3]],          "nequi",       "andrea"],
-    ["mesa", 7,      [["p-familiar", 1]],                             "nequi",       "carlos"],
-    ["llevar", 0,    [["h-doble", 1], ["j-agua", 1], ["j-limonada", 1]], null,       null],
-    ["mesa", 2,      [["g-especial", 1], ["j-leche", 1]],             "efectivo",    "andrea"],
-    ["domicilio", 0, [["d-especial", 2]],                             null,          null],
-    ["mesa", 9,      [["h-pollo", 1], ["j-coco", 1]],                 "bancolombia", "carlos"],
-    ["llevar", 0,    [["p-gourmet", 1]],                              null,          null],
-    ["mesa", 4,      [["h-casa", 2], ["j-limonada", 2]],          null,          null],
-    ["llevar", 0,    [["h-sencilla", 1], ["j-agua", 1]],              null,          null]
+    ["mesa", 3,      [["h-especial", 2], ["j-mango@en leche", 2]],                     "efectivo",    "andrea"],
+    ["llevar", 0,    [["h-doble", 1], ["j-coco", 1]],                                  "nequi",       "andrea"],
+    ["domicilio", 0, [["p-hawaiana@M", 1], ["b-gaseosa@1,5 L", 1]],                    "bancolombia", "carlos"],
+    ["mesa", 5,      [["d-suizo", 2], ["j-maracuya@en agua", 2]],                      "datafono",    "carlos"],
+    ["llevar", 0,    [["g-mixto", 1]],                                                 [["efectivo", 10000], ["nequi", "resto"]], "andrea"],
+    ["mesa", 1,      [["h-casa", 1], ["j-corozo@en leche", 1]],                        "efectivo",    "carlos"],
+    ["domicilio", 0, [["h-sencilla", 3], ["j-limonada", 3]],                           "nequi",       "andrea"],
+    ["mesa", 7,      [["p-carnes@F", 1]],                                              "nequi",       "carlos"],
+    ["llevar", 0,    [["h-doble", 1], ["j-mango@en agua", 1], ["j-limonada", 1]],      null,          null],
+    ["mesa", 2,      [["g-especial", 1], ["j-guanabana@en leche", 1]],                 "efectivo",    "andrea"],
+    ["domicilio", 0, [["d-especial", 2]],                                              null,          null],
+    ["mesa", 9,      [["h-pollo", 1], ["j-coco", 1]],                                  "bancolombia", "carlos"],
+    ["llevar", 0,    [["s-especial@M", 1], ["b-gaseosa@1,5 L", 1], ["j-maracuya@en agua", 1]], null, null],
+    ["mesa", 4,      [["c-costena@Para 2", 1], ["j-limonada", 2]],                     null,          null],
+    ["llevar", 0,    [["h-sencilla", 1], ["j-mango@en agua", 1]],                      null,          null]
   ],
 
   /*

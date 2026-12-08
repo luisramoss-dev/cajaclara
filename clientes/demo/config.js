@@ -23,12 +23,13 @@ window.CONFIG = {
     iniciales: "BD"
   },
 
+  // COLOR DE LA MARCA: botones principales, letrero del nombre y detalles.
+  // Sirve cualquier color: la app elige sola el texto (negro o blanco) que se lee
+  // encima y aclara el color donde va sobre el fondo oscuro.
+  // (Los colores "acento", "exito", "fondo" y "tarjeta" de versiones anteriores ya no se usan:
+  // el fondo y los colores de pagado/pendiente son fijos para que siempre se lean de noche.)
   colores: {
-    principal: "#4fc1b5", // turquesa: botones principales
-    acento: "#ef7a45",    // naranja: pendientes y alertas
-    exito: "#8fd16a",     // verde: pagado y cuadre correcto
-    fondo: "#11151a",     // fondo de la app (pensada para la noche)
-    tarjeta: "#1b2129"    // fondo de tarjetas y botones
+    principal: "#ef5b25" // naranja
   },
 
   // Mesas del local (aparecen como botones al elegir "Mesa").
@@ -71,41 +72,88 @@ window.CONFIG = {
   // PIN de prueba del dueño (solo demo): protege Ajustes y "Volver a los datos de ejemplo".
   pinDueno: "1234",
 
-  // MENÚ DE EJEMPLO con precios de referencia de Sahagún. Reemplazar por el real.
-  // "corto" se antepone al nombre en pedidos y cierre: "Perro" + "Suizo" = "Perro suizo".
-  // Déjelo vacío si los nombres de la categoría ya son completos (ej. Jugos).
+  // MENÚ DE EJEMPLO: carta grande de comidas rápidas con precios de referencia de Sahagún.
+  // Reemplazar por el real.
+  //
+  // Categoría:
+  //   categoria: nombre en la barra de categorías.
+  //   corto: se antepone al nombre en pedidos y cierre ("Perro" + "Suizo" = "Perro suizo").
+  //          Vacío si los nombres ya son completos (ej. Bebidas).
+  //   icono: dibujo de la ficha cuando el producto no tiene foto:
+  //          "hamburguesa" | "pizza" | "perro" | "salchipapa" | "desgranado" | "picada" |
+  //          "jugo" | "gaseosa" | "plato". Si falta, se adivina por el nombre de la categoría.
+  // Producto:
+  //   id: único y que no cambie (los pedidos guardados lo usan).
+  //   nombre, precio.
+  //   tamanos (opcional): [{ nombre: "M", precio: 32000 }, ...]. La ficha muestra un botón por
+  //          tamaño y un toque lo agrega. En el pedido queda "Pizza hawaiana M" con su precio.
+  //          Con tamaños, "precio" no se usa.
+  //   foto (opcional): ruta de una imagen, ej. "img/hawaiana.jpg". Sin foto se ve el dibujo.
+  //   icono (opcional): cambia el dibujo solo para ese producto.
   menu: [
-    { categoria: "Hamburguesas", corto: "Hamburguesa", productos: [
-      { id: "h-sencilla", nombre: "Sencilla",           precio: 15000 },
-      { id: "h-especial", nombre: "Especial",           precio: 22000 },
-      { id: "h-doble",    nombre: "Doble carne",        precio: 28000 },
-      { id: "h-casa",     nombre: "De la casa",         precio: 32000 },
-      { id: "h-pollo",    nombre: "De pollo",           precio: 20000 }
+    { categoria: "Hamburguesas", corto: "Hamburguesa", icono: "hamburguesa", productos: [
+      { id: "h-sencilla",  nombre: "Sencilla",     precio: 14000 },
+      { id: "h-pollo",     nombre: "De pollo",     precio: 19000 },
+      { id: "h-especial",  nombre: "Especial",     precio: 20000 },
+      { id: "h-hawaiana",  nombre: "Hawaiana",     precio: 22000 },
+      { id: "h-mexicana",  nombre: "Mexicana",     precio: 23000 },
+      { id: "h-ranchera",  nombre: "Ranchera",     precio: 24000 },
+      { id: "h-doble",     nombre: "Doble carne",  precio: 26000 },
+      { id: "h-lomo",      nombre: "De lomo",      precio: 28000 },
+      { id: "h-casa",      nombre: "De la casa",   precio: 30000 }
     ]},
-    { categoria: "Pizzas", corto: "Pizza", productos: [
-      { id: "p-personal", nombre: "Personal",           precio: 16000 },
-      { id: "p-mediana",  nombre: "Mediana",            precio: 32000 },
-      { id: "p-gourmet",  nombre: "Gourmet mediana",    precio: 38000 },
-      { id: "p-familiar", nombre: "Familiar",           precio: 48000 }
+    { categoria: "Pizzas", corto: "Pizza", icono: "pizza", productos: [
+      { id: "p-margarita", nombre: "Margarita",    tamanos: [{ nombre: "P", precio: 16000 }, { nombre: "M", precio: 29000 }, { nombre: "F", precio: 42000 }] },
+      { id: "p-hawaiana",  nombre: "Hawaiana",     tamanos: [{ nombre: "P", precio: 18000 }, { nombre: "M", precio: 32000 }, { nombre: "F", precio: 46000 }] },
+      { id: "p-pepperoni", nombre: "Pepperoni",    tamanos: [{ nombre: "P", precio: 19000 }, { nombre: "M", precio: 34000 }, { nombre: "F", precio: 48000 }] },
+      { id: "p-pollo",     nombre: "Pollo con champiñones", tamanos: [{ nombre: "P", precio: 20000 }, { nombre: "M", precio: 35000 }, { nombre: "F", precio: 50000 }] },
+      { id: "p-mexicana",  nombre: "Mexicana",     tamanos: [{ nombre: "P", precio: 20000 }, { nombre: "M", precio: 35000 }, { nombre: "F", precio: 50000 }] },
+      { id: "p-carnes",    nombre: "Carnes",       tamanos: [{ nombre: "P", precio: 22000 }, { nombre: "M", precio: 38000 }, { nombre: "F", precio: 54000 }] }
     ]},
-    { categoria: "Hot Dogs", corto: "Perro", productos: [
-      { id: "d-sencillo", nombre: "Sencillo",           precio: 10000 },
-      { id: "d-especial", nombre: "Especial",           precio: 14000 },
-      { id: "d-suizo",    nombre: "Suizo",              precio: 16000 },
-      { id: "d-ranchero", nombre: "Ranchero",           precio: 18000 }
+    { categoria: "Perros", corto: "Perro", icono: "perro", productos: [
+      { id: "d-sencillo",  nombre: "Sencillo",     precio: 9000 },
+      { id: "d-especial",  nombre: "Especial",     precio: 13000 },
+      { id: "d-costeno",   nombre: "Costeño",      precio: 14000 },
+      { id: "d-hawaiano",  nombre: "Hawaiano",     precio: 14000 },
+      { id: "d-suizo",     nombre: "Suizo",        precio: 15000 },
+      { id: "d-mexicano",  nombre: "Mexicano",     precio: 15000 },
+      { id: "d-ranchero",  nombre: "Ranchero",     precio: 17000 }
     ]},
-    { categoria: "Desgranados", corto: "Desgranado", productos: [
-      { id: "g-sencillo", nombre: "Sencillo",           precio: 18000 },
-      { id: "g-mixto",    nombre: "Mixto",              precio: 25000 },
-      { id: "g-especial", nombre: "Especial",           precio: 30000 }
+    { categoria: "Salchipapas", corto: "Salchipapa", icono: "salchipapa", productos: [
+      { id: "s-sencilla",  nombre: "Sencilla",     tamanos: [{ nombre: "P", precio: 12000 }, { nombre: "M", precio: 18000 }, { nombre: "F", precio: 28000 }] },
+      { id: "s-ranchera",  nombre: "Ranchera",     tamanos: [{ nombre: "P", precio: 15000 }, { nombre: "M", precio: 22000 }, { nombre: "F", precio: 33000 }] },
+      { id: "s-especial",  nombre: "Especial",     tamanos: [{ nombre: "P", precio: 16000 }, { nombre: "M", precio: 24000 }, { nombre: "F", precio: 36000 }] }
     ]},
-    { categoria: "Jugos", corto: "", productos: [
-      { id: "j-agua",     nombre: "Jugo en agua",       precio: 5000 },
-      { id: "j-leche",    nombre: "Jugo en leche",      precio: 7000 },
-      { id: "j-limonada", nombre: "Limonada natural",   precio: 5000 },
-      { id: "j-coco",     nombre: "Limonada de coco",   precio: 9000 }
+    { categoria: "Desgranados", corto: "Desgranado", icono: "desgranado", productos: [
+      { id: "g-sencillo",  nombre: "Sencillo",     precio: 16000 },
+      { id: "g-mixto",     nombre: "Mixto",        precio: 23000 },
+      { id: "g-especial",  nombre: "Especial",     precio: 28000 },
+      { id: "g-casa",      nombre: "De la casa",   precio: 32000 }
+    ]},
+    { categoria: "Picadas", corto: "Picada", icono: "picada", productos: [
+      { id: "c-costena",   nombre: "Costeña",      tamanos: [{ nombre: "Personal", precio: 25000 }, { nombre: "Para 2", precio: 45000 }, { nombre: "Para 4", precio: 80000 }] },
+      { id: "c-casa",      nombre: "De la casa",   tamanos: [{ nombre: "Personal", precio: 30000 }, { nombre: "Para 2", precio: 55000 }, { nombre: "Para 4", precio: 95000 }] }
+    ]},
+    { categoria: "Jugos", corto: "", icono: "jugo", productos: [
+      { id: "j-mango",     nombre: "Jugo de mango",     tamanos: [{ nombre: "en agua", precio: 5000 }, { nombre: "en leche", precio: 7000 }] },
+      { id: "j-maracuya",  nombre: "Jugo de maracuyá",  tamanos: [{ nombre: "en agua", precio: 5000 }, { nombre: "en leche", precio: 7000 }] },
+      { id: "j-corozo",    nombre: "Jugo de corozo",    tamanos: [{ nombre: "en agua", precio: 5000 }, { nombre: "en leche", precio: 7000 }] },
+      { id: "j-guanabana", nombre: "Jugo de guanábana", tamanos: [{ nombre: "en agua", precio: 5000 }, { nombre: "en leche", precio: 7000 }] },
+      { id: "j-limonada",  nombre: "Limonada natural",  precio: 5000 },
+      { id: "j-cerezada",  nombre: "Limonada cerezada", precio: 8000 },
+      { id: "j-coco",      nombre: "Limonada de coco",  precio: 9000 }
+    ]},
+    { categoria: "Gaseosas y más", corto: "", icono: "gaseosa", productos: [
+      { id: "b-gaseosa",   nombre: "Gaseosa",           tamanos: [{ nombre: "Personal", precio: 3500 }, { nombre: "1,5 L", precio: 7000 }, { nombre: "3 L", precio: 10000 }] },
+      { id: "b-agua",      nombre: "Agua",              precio: 2500 },
+      { id: "b-te",        nombre: "Té frío",           precio: 3500 },
+      { id: "b-malta",     nombre: "Malta",             precio: 3500 }
     ]}
   ],
+
+  // "Lo más pedido hoy" se calcula solo con los pedidos de la noche. Mientras no haya
+  // pedidos se muestran estos (id del producto, o "id@tamaño" para uno con tamaños).
+  destacados: ["h-sencilla", "h-doble", "p-hawaiana@M", "d-suizo", "s-especial@M", "j-limonada"],
 
   // MODO DEMO (solo en el sitio "demo"): franja "MODO DEMO", 15 pedidos de ejemplo y todo pedido
   // hecho a mano se marca de ejemplo. "Volver a los datos de ejemplo" deja el demo como nuevo.

@@ -3,15 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#141416">
+<meta name="theme-color" content="#1e1613">
 <meta name="description" content="Control de pagos y cierre de caja para restaurantes de comidas rápidas.">
 <title>CajaClara</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,500..800&display=swap">
+<link rel="preload" href="fonts/bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/atkinson-hyperlegible-400.woff2" as="font" type="font/woff2" crossorigin>
 <script>
   /* Punto 12: se pide el estilo con una marca única para que el navegador no use una copia vieja
      en memoria; el service worker da la versión de internet o, sin internet, la guardada. */
@@ -24,11 +23,8 @@
 <header class="top">
   <p id="franja-demo" class="franja-demo" hidden>MODO DEMO – datos de ejemplo</p>
   <div class="marca">
-    <span class="logo" id="logo" aria-hidden="true"></span>
-    <div>
-      <h1 id="nombre-rest">Cargando…</h1>
-      <p id="jornada" class="sub"></p>
-    </div>
+    <div class="rotulo"><span class="logo" id="logo" aria-hidden="true"></span><h1 id="nombre-rest">Cargando…</h1></div>
+    <p id="jornada" class="sub"></p>
   </div>
   <button type="button" id="aviso-copia" class="aviso-copia" hidden></button>
   <p id="aviso-memoria" class="aviso-memoria" hidden>Este navegador no deja guardar datos: lo que registres se pierde al cerrar. En el celular, ábrela desde el navegador.</p>
@@ -47,8 +43,17 @@
       <span id="modo-agregar-txt"></span>
       <button type="button" class="btn" id="cancelar-agregar">Cancelar</button>
     </div>
-    <nav class="cats" id="cats" aria-label="Categorías"></nav>
+    <div class="barra-menu" id="barra-menu">
+      <label class="buscador">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg>
+        <input id="buscar-prod" type="search" placeholder="Buscar" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="Buscar producto">
+        <button type="button" class="limpiar" id="limpiar-busqueda" aria-label="Borrar la búsqueda" hidden>×</button>
+      </label>
+      <nav class="cats" id="cats" aria-label="Categorías"></nav>
+    </div>
+    <div class="mas-pedido" id="mas-pedido" hidden></div>
     <div id="menu"></div>
+    <div class="vacio grande" id="sin-resultados" hidden></div>
   </section>
 
   <!-- 2. PEDIDOS DE LA NOCHE -->
@@ -93,16 +98,16 @@
   </div>
   <div class="mesas" id="mesas" hidden></div>
   <div class="guardar-fila">
-    <button type="button" class="ver" id="ver-lineas" aria-expanded="false">Vacío</button>
+    <button type="button" class="ver" id="ver-lineas" aria-expanded="false" aria-controls="lineas">Vacío</button>
     <button type="button" class="btn principal" id="guardar" disabled>Guardar</button>
   </div>
 </div>
 
 <nav class="tabs" aria-label="Pantallas">
   <button type="button" data-vista="nuevo"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Nuevo</button>
-  <button type="button" data-vista="pedidos"><svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>Pedidos<b class="badge" id="badge-pend" hidden></b></button>
+  <button type="button" data-vista="pedidos"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>Pedidos<b class="badge" id="badge-pend" hidden></b></button>
   <button type="button" data-vista="buscar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg>Buscar</button>
-  <button type="button" data-vista="cierre"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>Cierre</button>
+  <button type="button" data-vista="cierre"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg>Cierre</button>
   <button type="button" data-vista="ajustes"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>Ajustes</button>
 </nav>
 
