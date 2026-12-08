@@ -1,0 +1,141 @@
+/*
+PORTADA DEL DEMO — escena de 5 momentos con el scroll (solo en el demo).
+Cada momento es más alto que la pantalla y su escena queda fija (sticky) mientras se baja:
+las animaciones avanzan con el scroll (animation-timeline) y vuelven si se sube.
+Solo transform y opacity. Titulares a la izquierda, en capas sobre la foto, con velo
+degradado para que el texto tenga contraste de 4.5:1 o más.
+*/
+.portada{position:fixed;inset:0;z-index:95;overflow-y:auto;overscroll-behavior:contain;background:var(--noche);color:var(--luz);scroll-behavior:auto}
+body.con-portada{overflow:hidden}
+.portada:focus{outline:none}
+.portada.saliendo{opacity:0;transition:opacity 200ms linear}
+
+.momento{position:relative;height:190svh;view-timeline-name:--m}
+.momento.m5{height:100svh}
+.escena{position:sticky;top:0;height:100svh;overflow:hidden;display:grid}
+.escena.plana{background:var(--noche)}
+.escena>*{grid-area:1/1}
+
+/* Fotos de fondo y velo degradado (el texto queda sobre la parte oscura) */
+.p-fondo{display:block;width:100%;height:100%}
+.p-fondo img{display:block;width:100%;height:100%;object-fit:cover;transform-origin:50% 40%}
+.p-velo{background:linear-gradient(to top,rgba(20,14,12,.94) 0,rgba(20,14,12,.82) 38%,rgba(20,14,12,.25) 72%,rgba(20,14,12,.1) 100%)}
+
+.p-saltar{position:fixed;top:calc(var(--e3) + var(--safe-t));right:var(--e3);z-index:3;min-height:var(--toque);padding:0 var(--e4);border:0;border-radius:var(--rr);background:rgba(30,22,19,.78);color:var(--luz);font-weight:700;font-size:var(--t15)}
+
+.p-texto{align-self:end;padding:0 var(--e4) calc(var(--e6) + var(--safe-b));max-width:34rem;position:relative}
+.p-firma{margin:0 0 var(--e3);color:var(--luz-2);font-size:var(--t15);font-weight:700}
+.p-titular{margin:0;font:800 clamp(2.25rem,10vw,4.5rem)/1.02 var(--disp);letter-spacing:-.035em}
+.p-titular span{display:block}
+.p-titular span+span{margin-top:var(--e3);color:var(--luz-2)}
+.p-baja{margin:var(--e5) 0 0;color:var(--luz-2);font-size:var(--t15);font-weight:700}
+.p-baja::after{content:"";display:inline-block;width:8px;height:8px;margin-left:10px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg) translateY(-3px)}
+.portada h2{margin:0;font:800 clamp(1.75rem,7.5vw,3rem)/1.05 var(--disp);letter-spacing:-.03em}
+.p-texto.abajo p{margin:var(--e3) 0 0;color:var(--luz-2);max-width:32ch}
+
+/* Momento 2: el celular. Encima, en HTML real, la notificación y el pedido que pasa a pagado */
+.p-celu{align-self:start;justify-self:start;margin:calc(var(--e6) * 2 + var(--safe-t)) var(--e4) 0;width:min(21rem,calc(100% - var(--e6)));display:grid;gap:var(--e3)}
+.p-noti{display:flex;justify-content:space-between;align-items:center;gap:var(--e3);padding:var(--e3) var(--e4);border-radius:var(--r2);background:rgba(251,239,220,.96);color:#1e1613;box-shadow:0 12px 30px rgba(0,0,0,.45)}
+.p-noti b{font:800 var(--t15) var(--disp)}
+.p-noti span{font-weight:700}
+.p-pedido{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:var(--e3);align-items:center;padding:var(--e3);border-radius:var(--r2);background:var(--marco)}
+.p-det{font-weight:700;font-size:var(--t15);line-height:1.25}
+.p-det small{display:block;color:var(--luz-2);font-weight:400}
+.p-monto{font:800 var(--t20) var(--disp);font-variant-numeric:tabular-nums}
+.p-no{position:relative;display:grid;place-items:center;min-width:58px;height:46px;border-radius:var(--r2);font:800 var(--t20) var(--disp);box-shadow:inset 0 0 0 2.5px var(--mal)}
+.p-no::after{content:"009";position:absolute;inset:0;display:grid;place-items:center;border-radius:inherit;background:color-mix(in srgb,var(--ok) 22%,var(--marco-2));color:var(--ok);box-shadow:inset 0 0 0 2.5px var(--ok);opacity:0}
+
+/* Momento 3: pila desordenada de comprobantes que se ordena con su pedido */
+.p-pila{align-self:center;justify-self:start;margin:0 var(--e4);width:min(24rem,calc(100% - var(--e6)));display:grid;gap:var(--e2);transform:translateY(-12%)}
+.m3 .p-texto{align-self:end}
+.p-comp{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:var(--e3);align-items:center;padding:var(--e2);border-radius:var(--r2);background:var(--marco);box-shadow:0 8px 20px rgba(0,0,0,.35)}
+.p-mini{display:block;width:52px;height:52px;border-radius:var(--r1);overflow:hidden}
+.p-mini img{width:100%;height:100%;object-fit:cover;display:block}
+.p-comp-txt b{display:block;font:800 var(--t17) var(--disp);font-variant-numeric:tabular-nums}
+.p-comp-txt small{color:var(--luz-2);font-size:var(--t15)}
+.p-comp-no{font:800 var(--t17) var(--disp);padding:var(--e1) 10px;border-radius:var(--r1);background:color-mix(in srgb,var(--ok) 18%,var(--marco-2));color:var(--ok);opacity:0}
+/* Desorden inicial: cada tarjeta en otro lugar y girada */
+.p-comp.c0{--x:18%;--y:120%;--r:-9deg}
+.p-comp.c1{--x:-6%;--y:40%;--r:7deg}
+.p-comp.c2{--x:24%;--y:-30%;--r:-4deg}
+.p-comp.c3{--x:-12%;--y:-110%;--r:11deg}
+
+/* Momento 4: el cierre. Los totales cuentan y cae el sello */
+.p-cierre{align-self:end;margin:0 var(--e4) calc(var(--e6) + var(--safe-b));width:min(24rem,calc(100% - var(--e6)));padding:var(--e4);border-radius:var(--r3);background:rgba(43,32,27,.94)}
+.p-etq{margin:0 0 var(--e2);color:var(--luz-2);font-weight:700;font-size:var(--t15)}
+.p-cierre ul{list-style:none;margin:0;padding:0}
+.p-cierre li{display:flex;justify-content:space-between;gap:var(--e3);padding:6px 0;border-bottom:1px solid var(--linea);font-size:var(--t15)}
+.p-cierre b{font:800 var(--t17) var(--disp);font-variant-numeric:tabular-nums}
+.p-cobrado{display:flex;justify-content:space-between;align-items:baseline;margin:var(--e3) 0 0}
+.p-cobrado span{color:var(--luz-2);font-weight:700}
+.p-cobrado b{font-size:clamp(2rem,9vw,2.75rem);text-shadow:0 0 22px color-mix(in srgb,var(--marca) 30%,transparent)}
+.p-sello{display:inline-flex;align-items:center;gap:var(--e2);margin:var(--e3) 0 0;padding:var(--e2) var(--e4);border-radius:var(--r2);background:color-mix(in srgb,var(--ok) 16%,var(--noche));box-shadow:inset 0 0 0 2px var(--ok);color:var(--ok);font:800 var(--t22)/1 var(--disp);opacity:0}
+.p-sello svg{width:1.1em;height:1.1em;fill:none;stroke:currentColor;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
+
+/* Momento 5: abrir la caja */
+.p-final{align-self:center;padding:0 var(--e4) var(--safe-b);max-width:34rem}
+.p-abrir{display:inline-flex;align-items:center;min-height:60px;margin:var(--e5) 0 var(--e4);padding:0 var(--e5);border:0;border-radius:var(--r2);background:var(--marca);color:var(--marca-tinta);font:800 var(--t20) var(--disp);box-shadow:0 0 20px color-mix(in srgb,var(--marca) 30%,transparent)}
+.p-letra{margin:0;color:var(--luz-2);font-size:var(--t15);max-width:36ch}
+
+/* Escritorio: composición asimétrica, la foto a la derecha */
+@media (min-width:760px){
+  .m1 .p-texto,.m2 .p-texto,.m3 .p-texto{padding-left:var(--e6)}
+  .p-celu,.p-pila,.p-cierre{justify-self:end;margin-right:8vw}
+  .p-velo{background:linear-gradient(to right,rgba(20,14,12,.94) 0,rgba(20,14,12,.7) 40%,rgba(20,14,12,.15) 75%)}
+  .p-final{padding-left:var(--e6)}
+}
+
+/* ---------- Movimiento ligado al scroll (si el navegador lo permite) ---------- */
+@media (prefers-reduced-motion:no-preference){
+  /* Al abrir: la segunda frase entra sola, una vez (la única animación que no depende del dedo) */
+  .m1 .p-titular span+span{animation:pEntra 600ms 350ms var(--sale) both}
+  @supports (animation-timeline:view()){
+    .momento *{animation-timeline:--m;animation-fill-mode:both;animation-timing-function:linear}
+    /* 1. parallax suave del mostrador y la segunda frase entrando */
+    .m1 .p-fondo img{animation-name:pParallax;animation-range:contain 0% contain 100%}
+    .m1 .p-baja{animation-name:pSale;animation-range:contain 0% contain 20%}
+    /* 2. la notificación baja y el #009 pasa de coral a verde */
+    .m2 .p-noti{animation-name:pNoti;animation-range:contain 5% contain 35%}
+    .m2 .p-no::after{animation-name:pAparece;animation-timeline:--m;animation-fill-mode:both;animation-timing-function:linear;animation-range:contain 40% contain 60%}
+    .m2 .p-texto{animation-name:pEntra;animation-range:contain 45% contain 70%}
+    /* 3. los comprobantes se ordenan solos */
+    .m3 .p-comp{animation-name:pOrdena;animation-range:contain 0% contain 60%}
+    .m3 .p-comp-no{animation-name:pAparece;animation-range:contain 55% contain 70%}
+    .m3 .p-texto{animation-name:pEntra;animation-range:contain 60% contain 80%}
+    /* 4. cae el sello */
+    .m4 .p-cierre{animation-name:pEntra;animation-range:contain 0% contain 25%}
+    .m4 .p-sello{animation-name:pSello;animation-range:contain 55% contain 70%}
+  }
+  /* Respaldo (IntersectionObserver): estado inicial y transición al final con .visto */
+  @supports not (animation-timeline:view()){
+    .m2 .p-texto,.m3 .p-texto,.m4 .p-cierre{opacity:0;transform:translateY(24px);transition:opacity 500ms var(--sale),transform 500ms var(--sale)}
+    .m2 .p-noti{opacity:0;transform:translateY(-140%);transition:opacity 400ms var(--sale),transform 500ms var(--sale)}
+    .m2 .p-no::after{transition:opacity 300ms 700ms}
+    .m3 .p-comp{transform:translate(var(--x),var(--y)) rotate(var(--r));transition:transform 700ms var(--sale)}
+    .m3 .p-comp:nth-child(2){transition-delay:60ms}.m3 .p-comp:nth-child(3){transition-delay:120ms}.m3 .p-comp:nth-child(4){transition-delay:180ms}
+    .m3 .p-comp-no{transition:opacity 300ms 800ms}
+    .m4 .p-sello{transform:scale(1.15);transition:opacity 250ms 900ms,transform 250ms 900ms var(--sale)}
+    .m2 .p-texto{transition-delay:900ms}.m3 .p-texto{transition-delay:900ms}
+    .visto .p-texto,.visto.m4 .p-cierre,.visto .p-noti{opacity:1;transform:none}
+    .visto .p-no::after,.visto .p-comp-no{opacity:1}
+    .visto .p-comp{transform:none}
+    .visto .p-sello{opacity:1;transform:none}
+  }
+}
+@keyframes pParallax{from{transform:scale(1.12) translateY(0)}to{transform:scale(1.12) translateY(-6%)}}
+@keyframes pEntra{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
+@keyframes pSale{from{opacity:1}to{opacity:0}}
+@keyframes pAparece{from{opacity:0}to{opacity:1}}
+@keyframes pNoti{from{opacity:0;transform:translateY(-140%)}to{opacity:1;transform:none}}
+@keyframes pOrdena{from{transform:translate(var(--x),var(--y)) rotate(var(--r))}to{transform:none}}
+@keyframes pSello{from{opacity:0;transform:scale(1.15)}to{opacity:1;transform:scale(1)}}
+
+/* Sin movimiento: los momentos quietos en su estado final, solo fundidos */
+@media (prefers-reduced-motion:reduce){
+  .p-no::after,.p-comp-no,.p-sello{opacity:1}
+  .momento .p-texto,.momento .p-cierre,.p-celu,.p-pila{opacity:0;transition:opacity 300ms linear}
+  .momento.visto .p-texto,.momento.visto .p-cierre,.momento.visto .p-celu,.momento.visto .p-pila,.m1 .p-texto{opacity:1}
+}
+@media (prefers-contrast:more){
+  .p-velo{background:rgba(20,14,12,.9)}
+}

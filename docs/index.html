@@ -2,23 +2,32 @@
 <html lang="es-CO">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; manifest-src 'self'; worker-src 'self'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#1e1613">
-<meta name="description" content="Control de pagos y cierre de caja para restaurantes de comidas rápidas.">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="Pedidos, pagos por transferencia y cierre de caja para restaurantes de comidas rápidas.">
 <title>CajaClara</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="preload" href="fonts/bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/atkinson-hyperlegible-400.woff2" as="font" type="font/woff2" crossorigin>
-<script>
-  /* Punto 12: se pide el estilo con una marca única para que el navegador no use una copia vieja
-     en memoria; el service worker da la versión de internet o, sin internet, la guardada. */
-  document.write('<link rel="stylesheet" href="css/app.css?v=' + Date.now() + '">');
-</script>
-<noscript><link rel="stylesheet" href="css/app.css"></noscript>
+<!-- La versión (?v=) se sube en cada publicación: el celular nunca mezcla archivos viejos y nuevos. -->
+<link rel="stylesheet" href="css/app.css?v=202612080152">
+<link rel="stylesheet" href="css/portada.css?v=202612080152">
+<script src="js/config.js?v=202612080152" defer></script>
+<script src="js/db.js?v=202612080152" defer></script>
+<script src="js/migraciones.js?v=202612080152" defer></script>
+<script src="js/demo.js?v=202612080152" defer></script>
+<script src="js/portada.js?v=202612080152" defer></script>
+<script src="js/app.js?v=202612080152" defer></script>
 </head>
 <body>
+
+<!-- Portada del demo (solo si config.js dice portada: true y el sitio es el demo) -->
+<div id="portada" class="portada" hidden></div>
 
 <header class="top">
   <p id="franja-demo" class="franja-demo" hidden>MODO DEMO – datos de ejemplo</p>
@@ -65,10 +74,10 @@
   <!-- 4. BUSCAR PAGO -->
   <section class="vista" id="v-buscar" aria-label="Buscar pago" hidden>
     <h2 class="titulo">Buscar pago</h2>
-    <p class="ayuda">¿Llegó una notificación del banco? Escribe el monto y toca el pedido que corresponde.</p>
+    <p class="ayuda">Llegó una transferencia: escribe el monto y toca el pedido que corresponde.</p>
     <label class="monto" for="monto">
       <span>Monto recibido</span>
-      <input id="monto" inputmode="numeric" autocomplete="off" placeholder="$0">
+      <input id="monto" inputmode="numeric" enterkeyhint="done" autocomplete="off" placeholder="$0">
     </label>
     <div id="resultados"></div>
   </section>
@@ -104,19 +113,20 @@
 </div>
 
 <nav class="tabs" aria-label="Pantallas">
-  <button type="button" data-vista="nuevo"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Nuevo</button>
-  <button type="button" data-vista="pedidos"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>Pedidos<b class="badge" id="badge-pend" hidden></b></button>
-  <button type="button" data-vista="buscar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg>Buscar</button>
-  <button type="button" data-vista="cierre"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg>Cierre</button>
-  <button type="button" data-vista="ajustes"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>Ajustes</button>
+  <button type="button" data-vista="nuevo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Tomar pedido</span></button>
+  <button type="button" data-vista="pedidos"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/></svg><span>Pedidos</span><b class="badge" id="badge-pend" hidden></b></button>
+  <button type="button" data-vista="buscar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg><span>Buscar pago</span></button>
+  <button type="button" data-vista="cierre"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg><span>Cierre</span></button>
+  <button type="button" data-vista="ajustes"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg><span>Ajustes</span></button>
 </nav>
 
 <!-- Hoja inferior: registrar pago / ver pedido -->
 <div class="velo" id="velo" hidden></div>
 <section class="hoja" id="hoja" role="dialog" aria-modal="true" aria-labelledby="hoja-titulo" hidden>
+  <div class="manija" id="manija" aria-hidden="true"><i></i></div>
   <div class="hoja-cab">
     <h2 id="hoja-titulo"></h2>
-    <button type="button" class="cerrar" id="hoja-cerrar" aria-label="Cerrar">×</button>
+    <button type="button" class="cerrar" id="hoja-cerrar" aria-label="Cerrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
   </div>
   <div id="hoja-cuerpo"></div>
 </section>
@@ -143,28 +153,40 @@
     <h2 id="modal-titulo"></h2>
     <p id="modal-texto"></p>
     <div class="modal-botones">
-      <button type="button" class="btn" id="modal-no"></button>
       <button type="button" class="btn principal" id="modal-si"></button>
+      <button type="button" class="btn" id="modal-no"></button>
     </div>
+  </div>
+</section>
+
+<!-- Clave de una copia de seguridad cifrada -->
+<section class="modal" id="clave" role="dialog" aria-modal="true" aria-labelledby="clave-titulo" hidden>
+  <form class="modal-caja" id="form-clave" novalidate>
+    <h2 id="clave-titulo"></h2>
+    <p id="clave-texto"></p>
+    <label class="campo-et"><span>Clave de la copia</span><input id="clave-1" class="campo" type="password" maxlength="128" autocomplete="new-password" autocapitalize="none" spellcheck="false" enterkeyhint="next"></label>
+    <label class="campo-et" id="clave-2-et"><span>Repite la clave</span><input id="clave-2" class="campo" type="password" maxlength="128" autocomplete="new-password" autocapitalize="none" spellcheck="false" enterkeyhint="done"></label>
+    <label class="casilla" id="clave-fotos-et"><input type="checkbox" id="clave-fotos"><span id="clave-fotos-txt"></span></label>
+    <p class="aviso-clave" id="clave-aviso">Si olvidas esta clave, la copia no se puede abrir. Nadie la puede recuperar.</p>
+    <p class="pin-error" id="clave-error" role="alert"></p>
+    <div class="modal-botones">
+      <button type="submit" class="btn principal" id="clave-si"></button>
+      <button type="button" class="btn" id="clave-no">Cancelar</button>
+    </div>
+  </form>
+</section>
+
+<!-- Caja bloqueada por inactividad -->
+<section class="bloqueo" id="bloqueo" role="dialog" aria-modal="true" aria-labelledby="bloqueo-titulo" hidden>
+  <div class="bloqueo-caja">
+    <svg class="candado" viewBox="0 0 40 40" aria-hidden="true"><rect x="8" y="17" width="24" height="17" rx="4"/><path d="M13 17v-4a7 7 0 0 1 14 0v4"/><path d="M20 24v4"/></svg>
+    <h2 id="bloqueo-titulo">La caja está bloqueada</h2>
+    <p id="bloqueo-sub"></p>
+    <div class="opciones dos" id="bloqueo-quien"></div>
   </div>
 </section>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script>
-  /* Punto 12: los archivos de la app se piden con una marca única en cada apertura.
-     Así siempre pasan por el service worker: con internet llega la versión nueva
-     (por ejemplo, precios cambiados en config.js); sin internet, la copia guardada.
-     async = false mantiene el orden: config, db, migraciones, demo y app. */
-  (function () {
-    var v = Date.now();
-    ["js/config.js", "js/db.js", "js/migraciones.js", "js/demo.js", "js/app.js"].forEach(function (src) {
-      var s = document.createElement("script");
-      s.src = src + "?v=" + v;
-      s.async = false;
-      document.body.appendChild(s);
-    });
-  })();
-</script>
 </body>
 </html>

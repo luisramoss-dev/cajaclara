@@ -85,7 +85,7 @@ window.CONFIG = {
   // Producto:
   //   id: único y que no cambie (los pedidos guardados lo usan).
   //   nombre, precio.
-  //   tamanos (opcional): [{ nombre: "M", precio: 32000 }, ...]. La ficha muestra un botón por
+  //   tamanos (opcional): [{ nombre: "Mediana", precio: 32000 }, ...]. La ficha muestra un botón por
   //          tamaño y un toque lo agrega. En el pedido queda "Pizza hawaiana M" con su precio.
   //          Con tamaños, "precio" no se usa.
   //   foto (opcional): ruta de una imagen, ej. "img/hawaiana.jpg". Sin foto se ve el dibujo.
@@ -103,12 +103,12 @@ window.CONFIG = {
       { id: "h-casa",      nombre: "De la casa",   precio: 30000 }
     ]},
     { categoria: "Pizzas", corto: "Pizza", icono: "pizza", productos: [
-      { id: "p-margarita", nombre: "Margarita",    tamanos: [{ nombre: "P", precio: 16000 }, { nombre: "M", precio: 29000 }, { nombre: "F", precio: 42000 }] },
-      { id: "p-hawaiana",  nombre: "Hawaiana",     tamanos: [{ nombre: "P", precio: 18000 }, { nombre: "M", precio: 32000 }, { nombre: "F", precio: 46000 }] },
-      { id: "p-pepperoni", nombre: "Pepperoni",    tamanos: [{ nombre: "P", precio: 19000 }, { nombre: "M", precio: 34000 }, { nombre: "F", precio: 48000 }] },
-      { id: "p-pollo",     nombre: "Pollo con champiñones", tamanos: [{ nombre: "P", precio: 20000 }, { nombre: "M", precio: 35000 }, { nombre: "F", precio: 50000 }] },
-      { id: "p-mexicana",  nombre: "Mexicana",     tamanos: [{ nombre: "P", precio: 20000 }, { nombre: "M", precio: 35000 }, { nombre: "F", precio: 50000 }] },
-      { id: "p-carnes",    nombre: "Carnes",       tamanos: [{ nombre: "P", precio: 22000 }, { nombre: "M", precio: 38000 }, { nombre: "F", precio: 54000 }] }
+      { id: "p-margarita", nombre: "Margarita",    tamanos: [{ nombre: "Personal", precio: 16000 }, { nombre: "Mediana", precio: 29000 }, { nombre: "Familiar", precio: 42000 }] },
+      { id: "p-hawaiana",  nombre: "Hawaiana",     tamanos: [{ nombre: "Personal", precio: 18000 }, { nombre: "Mediana", precio: 32000 }, { nombre: "Familiar", precio: 46000 }] },
+      { id: "p-pepperoni", nombre: "Pepperoni",    tamanos: [{ nombre: "Personal", precio: 19000 }, { nombre: "Mediana", precio: 34000 }, { nombre: "Familiar", precio: 48000 }] },
+      { id: "p-pollo",     nombre: "Pollo con champiñones", tamanos: [{ nombre: "Personal", precio: 20000 }, { nombre: "Mediana", precio: 35000 }, { nombre: "Familiar", precio: 50000 }] },
+      { id: "p-mexicana",  nombre: "Mexicana",     tamanos: [{ nombre: "Personal", precio: 20000 }, { nombre: "Mediana", precio: 35000 }, { nombre: "Familiar", precio: 50000 }] },
+      { id: "p-carnes",    nombre: "Carnes",       tamanos: [{ nombre: "Personal", precio: 22000 }, { nombre: "Mediana", precio: 38000 }, { nombre: "Familiar", precio: 54000 }] }
     ]},
     { categoria: "Perros", corto: "Perro", icono: "perro", productos: [
       { id: "d-sencillo",  nombre: "Sencillo",     precio: 9000 },
@@ -120,9 +120,9 @@ window.CONFIG = {
       { id: "d-ranchero",  nombre: "Ranchero",     precio: 17000 }
     ]},
     { categoria: "Salchipapas", corto: "Salchipapa", icono: "salchipapa", productos: [
-      { id: "s-sencilla",  nombre: "Sencilla",     tamanos: [{ nombre: "P", precio: 12000 }, { nombre: "M", precio: 18000 }, { nombre: "F", precio: 28000 }] },
-      { id: "s-ranchera",  nombre: "Ranchera",     tamanos: [{ nombre: "P", precio: 15000 }, { nombre: "M", precio: 22000 }, { nombre: "F", precio: 33000 }] },
-      { id: "s-especial",  nombre: "Especial",     tamanos: [{ nombre: "P", precio: 16000 }, { nombre: "M", precio: 24000 }, { nombre: "F", precio: 36000 }] }
+      { id: "s-sencilla",  nombre: "Sencilla",     tamanos: [{ nombre: "Pequeña", precio: 12000 }, { nombre: "Mediana", precio: 18000 }, { nombre: "Grande", precio: 28000 }] },
+      { id: "s-ranchera",  nombre: "Ranchera",     tamanos: [{ nombre: "Pequeña", precio: 15000 }, { nombre: "Mediana", precio: 22000 }, { nombre: "Grande", precio: 33000 }] },
+      { id: "s-especial",  nombre: "Especial",     tamanos: [{ nombre: "Pequeña", precio: 16000 }, { nombre: "Mediana", precio: 24000 }, { nombre: "Grande", precio: 36000 }] }
     ]},
     { categoria: "Desgranados", corto: "Desgranado", icono: "desgranado", productos: [
       { id: "g-sencillo",  nombre: "Sencillo",     precio: 16000 },
@@ -153,9 +153,13 @@ window.CONFIG = {
 
   // "Lo más pedido hoy" se calcula solo con los pedidos de la noche. Mientras no haya
   // pedidos se muestran estos (id del producto, o "id@tamaño" para uno con tamaños).
-  destacados: ["h-sencilla", "h-doble", "p-hawaiana@M", "d-suizo", "s-especial@M", "j-limonada"],
+  destacados: ["h-sencilla", "h-doble", "p-hawaiana@Mediana", "d-suizo", "s-especial@Mediana", "j-limonada"],
 
   // MODO DEMO (solo en el sitio "demo"): franja "MODO DEMO", 15 pedidos de ejemplo y todo pedido
   // hecho a mano se marca de ejemplo. "Volver a los datos de ejemplo" deja el demo como nuevo.
-  datosDemo: true
+  datosDemo: true,
+
+  // Portada con la escena de scroll: SOLO en el demo. construir.py se niega a construir
+  // un restaurante real con portada: true.
+  portada: true
 };

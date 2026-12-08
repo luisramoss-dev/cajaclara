@@ -17,11 +17,20 @@
   if (C.datosDemo === true && !MODO_DEMO) console.warn("datosDemo: true se ignora: solo funciona en el sitio demo.");
   const ID = "cajaclara-" + (C.sitio || "sitio"); // nombres propios de este sitio (candados, sesión)
   const MAX_FALLOS_PIN = 5;
-  const BLOQUEO_PIN_MS = 60000;
+  // Cada vez que se llega a 5 fallos el teclado espera más: 30 s, luego 2 min, luego 10 min.
+  const ESPERAS_PIN = [30000, 120000, 600000];
   const RESPALDOS_GUARDADOS = 5;
+  const DIAS_RESPALDO = 7;          // las copias automáticas internas se borran a los 7 días
+  const MIN = 60000;
+  const INACTIVO_CAJA = 15 * MIN;   // sin tocar nada: la caja se bloquea
+  const INACTIVO_DUENO = 5 * MIN;   // Ajustes y Cierre piden el PIN del dueño otra vez
+  const FONDO_MAX = 5 * MIN;        // en segundo plano más de esto: la caja se bloquea
+  const MAX_COPIA = 20 * 1024 * 1024;
+  const ITER_COPIA = 600000;        // PBKDF2 para la clave de las copias
+  const VISTAS_DUENO = ["ajustes", "cierre"];
   // Ajustes que nunca salen del celular ni se reemplazan al importar.
-  // vistaCompacta: preferencia de pantalla de cada celular.
-  const AJUSTES_LOCALES = ["pines", "bloqueoPin", "vistaCompacta"];
+  // vistaCompacta y portadaVista: preferencias de cada celular.
+  const AJUSTES_LOCALES = ["pines", "bloqueoPin", "vistaCompacta", "portadaVista"];
 
   // ---------- Formatos (Colombia) ----------
   const fmt = (n) => (n < 0 ? "-$" : "$") + String(Math.round(Math.abs(n))).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
@@ -108,9 +117,9 @@
     bancoPor: {},          // { jornada: { cuenta: monto } }
     pago: null,            // selección en la hoja de cobro
     accion: null,          // selección en anular / deshacer
-    ajustesAbiertos: false,
     busqueda: "",          // texto del buscador de productos
     vistaCompacta: false,  // lista de una línea por producto (se guarda en este celular)
+    diasFotos: 30,         // días que se guardan las fotos de comprobantes (Ajustes)
     ocupado: false,        // evita doble toque en "Guardar"
     persistente: false,
     ultimaExportacion: null,
@@ -119,7 +128,7 @@
   };
 
   const cuenta = (id) => S.cuentas.find((m) => m.id === id) || { id, nombre: MIGRAR.NOMBRES_V1[id] || id, tipo: "otro" };
-  const cajero = (id) => S.cajeros.find((c) => c.id === id) || (C.cajeros || []).find((c) => c.id === id) || { id, nombre: id || "—" };
+  const cajero = (id) => S.cajeros.find((c) => c.id === id) || (C.cajeros || []).find((c) => c.id === id) || { id, nombre: id === "caja" ? "Caja" : id || "—" };
   const destinoTxt = (d) => d.tipo === "mesa" ? `Mesa ${d.mesa}` : d.tipo === "domicilio" ? "Domicilio" : "Para llevar";
   const itemsTxt = (items) => items.map((i) => `${i.cant} ${i.nombre}`).join(" · ");
   const suma = (arr) => arr.reduce((s, p) => s + p.total, 0);
@@ -134,15 +143,24 @@
   const porId = (id) => S.todos.find((p) => p.id === id);
 
   // ---------- Utilidades de interfaz ----------
+  // Aviso abajo. acciones: { texto, fn } o una lista. Con "Deshacer" dura 5 segundos.
   let tToast;
-  function toast(msg, accion) {
+  function toast(msg, acciones) {
     const t = $("#toast");
-    t.innerHTML = `<span>${esc(msg)}</span>` + (accion ? `<button type="button">${esc(accion.texto)}</button>` : "");
-    if (accion) t.querySelector("button").onclick = () => { t.hidden = true; accion.fn(); };
+    const lista = acciones ? [].concat(acciones) : [];
+    t.textContent = "";
+    const span = document.createElement("span"); span.textContent = msg; t.append(span);
+    lista.forEach((a) => {
+      const b = document.createElement("button"); b.type = "button"; b.textContent = a.texto;
+      b.onclick = () => { ocultarToast(); a.fn(); };
+      t.append(b);
+    });
     t.hidden = false;
+    t.classList.remove("sale"); void t.offsetWidth; t.classList.add("entra");
     clearTimeout(tToast);
-    tToast = setTimeout(() => { t.hidden = true; }, accion ? 6000 : 3000);
+    tToast = setTimeout(ocultarToast, lista.length ? 5000 : 3000);
   }
+  function ocultarToast() { clearTimeout(tToast); $("#toast").hidden = true; }
 
   function preguntar({ titulo, texto, si, no }) {
     return new Promise((ok) => {
@@ -163,7 +181,8 @@
   // =====================================================
   // Hash con sal: PBKDF2-SHA256 (crypto.subtle). En el celular solo queda { sal, hash }, nunca el PIN.
   const ITERACIONES = 150000;
-  const aB64 = (u8) => btoa(String.fromCharCode(...u8));
+  // Base64 por pedazos: sirve también para copias grandes (con fotos).
+  const aB64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(t); };
   const deB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
   const hayCifrado = () => !!(window.crypto && crypto.subtle);
   async function hashPin(pin, sal, it) {
@@ -184,9 +203,12 @@
   }
   const guardarPines = () => DB.fijarAjuste("pines", S.pines);
 
-  // Bloqueo: 5 intentos fallidos = teclado bloqueado 1 minuto. Se guarda en la base,
-  // así sigue bloqueado aunque recarguen la página.
-  const leerBloqueo = () => DB.ajuste("bloqueoPin", { fallos: 0, hasta: 0 });
+  // Bloqueo: 5 intentos fallidos = teclado bloqueado 30 s; los siguientes 5, 2 min; después, 10 min.
+  // Vale para TODOS los PIN (cajeros y dueño) y se guarda en la base: sigue aunque recarguen.
+  // Un PIN correcto vuelve a empezar la cuenta.
+  const leerBloqueo = () => DB.ajuste("bloqueoPin", { fallos: 0, hasta: 0, nivel: 0 });
+  const esperaTxt = (ms) => ms >= MIN ? plural(Math.round(ms / MIN), "minuto", "minutos") : `${Math.round(ms / 1000)} segundos`;
+  const vibrar = () => { try { if (navigator.vibrate) navigator.vibrate(15); } catch (e) { /* sin vibración */ } };
   const fijarBloqueo = (b) => DB.fijarAjuste("bloqueoPin", b);
 
   /*
@@ -223,7 +245,7 @@
           return;
         }
         digitos.forEach((b) => { b.disabled = true; });
-        $("#pin-error").textContent = `Demasiados intentos fallidos. Teclado bloqueado: espera ${Math.floor(falta / 60)}:${String(falta % 60).padStart(2, "0")}.`;
+        $("#pin-error").textContent = `Demasiados intentos fallidos. Espera ${Math.floor(falta / 60)}:${String(falta % 60).padStart(2, "0")} para volver a intentar.`;
       };
       const bloquear = (hasta) => { bloqueadoHasta = hasta; v = ""; pintar(); mostrarBloqueo(); clearInterval(reloj); reloj = setInterval(mostrarBloqueo, 500); };
 
@@ -238,17 +260,19 @@
         try {
           const r = await alCompletar(v);
           if ("fin" in r) {
-            if (contarFallos) { const b = await leerBloqueo(); if (b.fallos) await fijarBloqueo({ fallos: 0, hasta: 0 }); }
+            if (contarFallos) { const b = await leerBloqueo(); if (b.fallos || b.nivel) await fijarBloqueo({ fallos: 0, hasta: 0, nivel: 0 }); }
             return setTimeout(() => fin(r.fin), 120);
           }
           if (r.titulo) ponerTitulo(r.titulo, r.sub);
           $("#pin-error").textContent = r.error || "";
           if (r.error) sacudir();
+          if (r.fallo) vibrar();
           if (r.fallo && contarFallos) {
             const b = await leerBloqueo();
             const fallos = (b.fallos || 0) + 1;
-            if (fallos >= MAX_FALLOS_PIN) { const hasta = Date.now() + BLOQUEO_PIN_MS; await fijarBloqueo({ fallos: 0, hasta }); bloquear(hasta); }
-            else { await fijarBloqueo({ fallos, hasta: 0 }); $("#pin-error").textContent = `PIN incorrecto. Te ${MAX_FALLOS_PIN - fallos === 1 ? "queda 1 intento" : `quedan ${MAX_FALLOS_PIN - fallos} intentos`} antes de bloquear el teclado 1 minuto.`; }
+            const nivel = Math.min(b.nivel || 0, ESPERAS_PIN.length - 1);
+            if (fallos >= MAX_FALLOS_PIN) { const hasta = Date.now() + ESPERAS_PIN[nivel]; await fijarBloqueo({ fallos: 0, hasta, nivel: nivel + 1 }); bloquear(hasta); }
+            else { await fijarBloqueo({ fallos, hasta: 0, nivel: b.nivel || 0 }); $("#pin-error").textContent = `PIN incorrecto. Te ${MAX_FALLOS_PIN - fallos === 1 ? "queda 1 intento" : `quedan ${MAX_FALLOS_PIN - fallos} intentos`} antes de que el teclado espere ${esperaTxt(ESPERAS_PIN[nivel])}.`; }
           }
           await new Promise((res) => setTimeout(res, 250));
           v = ""; pintar();
@@ -294,15 +318,65 @@
     const c = cajero(id);
     if (esCajeroDeConfig(id)) {
       const pin = String((C.cajeros.find((x) => x.id === id) || {}).pin);
-      return pedirPin({ titulo: `PIN de ${c.nombre}`, sub: accion, verificar: (v) => v === pin });
+      return pedirPin({ titulo: `PIN de ${c.nombre}`, sub: `${accion}. En el demo es ${pin}.`, verificar: (v) => v === pin });
     }
     const cred = S.pines.cajeros[id];
     if (!cred) { toast(`${c.nombre} no tiene PIN en este celular. El dueño lo crea en Ajustes.`); return Promise.resolve(false); }
     return pedirPin({ titulo: `PIN de ${c.nombre}`, sub: accion, verificar: (v) => pinCoincide(v, cred) });
   }
   function pinDueno(accion) {
-    if (MODO_DEMO) return pedirPin({ titulo: "PIN del dueño", sub: accion, verificar: (v) => v === String(C.pinDueno) });
+    if (MODO_DEMO) return pedirPin({ titulo: "PIN del dueño", sub: `${accion}. En el demo es ${C.pinDueno}.`, verificar: (v) => v === String(C.pinDueno) });
     return pedirPin({ titulo: "PIN del dueño", sub: accion, verificar: (v) => pinCoincide(v, S.pines.dueno) });
+  }
+
+  // =====================================================
+  // Sesiones que vencen (10.7)
+  //  - Caja: 15 min sin tocar nada, o más de 5 min en segundo plano → se bloquea y pide
+  //    el PIN de un cajero o del dueño.
+  //  - Dueño (Ajustes y Cierre): 5 min sin uso o al ir a otra pantalla → pide su PIN otra vez.
+  // =====================================================
+  const SESION = { duenoHasta: 0, ultimoToque: Date.now(), ocultoDesde: 0, bloqueada: false, venciendo: false };
+  const duenoVigente = () => SESION.duenoHasta > Date.now();
+  function tocar() {
+    SESION.ultimoToque = Date.now();
+    if (VISTAS_DUENO.includes(S.vista) && duenoVigente()) SESION.duenoHasta = Date.now() + INACTIVO_DUENO;
+  }
+  function bloquearCaja(motivo) {
+    if (SESION.bloqueada || S.vista === "inicio" || faltaConfigInicial()) return;
+    SESION.bloqueada = true;
+    SESION.duenoHasta = 0;
+    if (!$("#hoja").hidden) cerrarHoja();
+    $("#bloqueo-sub").textContent = motivo;
+    const quien = S.cajeros.filter((c) => c.activo && tienePin(c.id));
+    $("#bloqueo-quien").innerHTML = quien.map((c) => `<button type="button" class="opcion-btn" data-desbloquear="${esc(c.id)}">${esc(c.nombre)}</button>`).join("")
+      + `<button type="button" class="opcion-btn" data-desbloquear="-dueno">Dueño</button>`;
+    $("#bloqueo").hidden = false;
+    document.body.classList.add("bloqueada");
+  }
+  async function desbloquear(id) {
+    const ok = id === "-dueno" ? await pinDueno("Para abrir la caja") : await pinCajero(id, "Para abrir la caja");
+    if (!ok) return;
+    SESION.bloqueada = false;
+    SESION.ultimoToque = Date.now();
+    $("#bloqueo").hidden = true;
+    document.body.classList.remove("bloqueada");
+    if (VISTAS_DUENO.includes(S.vista)) {
+      if (id === "-dueno") SESION.duenoHasta = Date.now() + INACTIVO_DUENO; else irA("nuevo");
+    }
+  }
+  async function vencerDueno() {
+    if (SESION.venciendo) return;
+    SESION.venciendo = true;
+    try {
+      if (!$("#hoja").hidden) cerrarHoja();
+      const ok = await pinDueno("Pasaron 5 minutos sin uso. Escribe el PIN para seguir aquí.");
+      if (ok) SESION.duenoHasta = Date.now() + INACTIVO_DUENO; else irA("nuevo");
+    } finally { SESION.venciendo = false; }
+  }
+  function revisarSesion() {
+    if (SESION.bloqueada || !$("#pin").hidden) return;
+    if (Date.now() - SESION.ultimoToque > INACTIVO_CAJA) return bloquearCaja("Pasaron 15 minutos sin usarla. Toca tu nombre y escribe tu PIN.");
+    if (VISTAS_DUENO.includes(S.vista) && !duenoVigente()) vencerDueno();
   }
 
   function medir() {
@@ -344,11 +418,13 @@
   async function irA(vista) {
     if (faltaConfigInicial()) vista = "inicio";
     document.body.classList.toggle("en-inicio", vista === "inicio");
-    if (vista === "ajustes" && !S.ajustesAbiertos) {
-      if (!await pinDueno("Para entrar a Ajustes")) return;
-      S.ajustesAbiertos = true;
+    // Ajustes y Cierre son del dueño: piden su PIN. La sesión vence a los 5 min sin uso
+    // o al ir a otra pantalla (pasar de Ajustes a Cierre no la cierra).
+    if (VISTAS_DUENO.includes(vista) && !duenoVigente()) {
+      if (!await pinDueno(vista === "cierre" ? "Para ver el cierre de caja" : "Para entrar a Ajustes")) return;
+      SESION.duenoHasta = Date.now() + INACTIVO_DUENO;
     }
-    if (vista !== "ajustes") S.ajustesAbiertos = false;
+    if (!VISTAS_DUENO.includes(vista)) SESION.duenoHasta = 0;
     S.vista = vista;
     document.querySelectorAll(".vista").forEach((v) => { v.hidden = v.id !== "v-" + vista; });
     document.querySelectorAll(".tabs button").forEach((b) => {
@@ -525,9 +601,9 @@
     const ver = $("#ver-lineas");
     const num = agregando ? numero(agregando.numero) : numero(siguienteNumero());
     ver.innerHTML = cant
-      ? `<span class="tira"><b class="num-ped">${num}</b><span>${plural(cant, "producto", "productos")}${envio ? " + envío" : ""}</span><span class="total">${fmt(subtotalCarrito() + envio)}</span></span>
+      ? `<span class="tira"><span class="cuantos">${plural(cant, "producto", "productos")}${envio ? " + envío" : ""}</span><span class="total">${fmt(subtotalCarrito() + envio)}</span></span>
          <svg class="flecha" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>`
-      : `<span class="tira vacia"><b class="num-ped">${num}</b><span>Toca un producto para empezar</span></span>`;
+      : `<span class="tira vacia"><span class="cuantos">Toca un producto para empezar</span></span>`;
     ver.setAttribute("aria-expanded", String(S.lineasAbiertas && cant > 0));
     ver.setAttribute("aria-label", cant ? `Pedido ${num}: ${plural(cant, "producto", "productos")}, ${fmt(subtotalCarrito() + envio)}. ${S.lineasAbiertas ? "Ocultar" : "Ver o quitar"} productos` : `Pedido ${num}, vacío`);
     ver.classList.toggle("abierto", S.lineasAbiertas && cant > 0);
@@ -550,7 +626,7 @@
     const g = $("#guardar");
     const faltaMesa = !agregando && S.destino === "mesa" && !S.mesa;
     g.disabled = S.ocupado || !cant || faltaMesa;
-    g.textContent = agregando ? "Agregar" : faltaMesa && cant ? "Elige la mesa" : "Guardar";
+    g.textContent = agregando ? `Agregar a ${num}` : faltaMesa && cant ? "Elige la mesa" : `Guardar ${num}`;
     medir();
   }
 
@@ -597,8 +673,25 @@
     ped.id = await DB.guardar("pedidos", ped);
     S.todos.push(ped);
     S.carrito.clear(); S.destino = "llevar"; S.mesa = null; S.lineasAbiertas = false; S.busqueda = "";
+    vibrar();
     render();
-    toast(`${numero(ped.numero)} guardado · ${fmt(ped.total)}`, { texto: "Cobrar", fn: () => abrirPedido(ped.id) });
+    toast(`${numero(ped.numero)} guardado, ${fmt(ped.total)}`, [
+      { texto: "Deshacer", fn: () => deshacerGuardado(ped.id, ahora) },
+      { texto: "Cobrar", fn: () => abrirPedido(ped.id) }
+    ]);
+  }
+
+  // "Deshacer" del aviso: el pedido no se borra, queda anulado con su motivo en el historial.
+  async function deshacerGuardado(id, creado) {
+    const p = porId(id);
+    if (!p || p.estado !== "pendiente" || p.creado !== creado) return toast("Ese pedido ya cambió: ábrelo para anularlo.");
+    const ahora = Date.now();
+    p.estado = "anulado";
+    p.anulacion = { motivo: "Se deshizo al guardarlo", cajero: "caja", hora: ahora };
+    p.historial.push({ tipo: "anulado", hora: ahora, cajero: "caja", detalle: "Se deshizo al guardarlo" });
+    await DB.guardar("pedidos", p);
+    render();
+    toast(`${numero(p.numero)} deshecho: queda anulado en el historial.`);
   }
 
   // Punto 6: agregar productos a un pedido pendiente (la mesa que pide otra gaseosa).
@@ -660,20 +753,77 @@
   // =====================================================
   // 3. HOJA DEL PEDIDO: cobrar, ver, anular, deshacer
   // =====================================================
+  // La hoja sube y baja por el mismo camino (solo transform y opacity). Mientras se cierra
+  // no tapa nada: el velo deja pasar los toques.
+  const sinMovimiento = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let tHoja = 0;
   function abrirHoja(titulo, html) {
+    const h = $("#hoja"), v = $("#velo");
+    clearTimeout(tHoja);
     $("#hoja-titulo").textContent = titulo;
     $("#hoja-cuerpo").innerHTML = html;
-    $("#velo").hidden = false;
-    $("#hoja").hidden = false;
-    $("#hoja").scrollTop = 0;
-    $("#hoja-cerrar").focus();
+    h.style.transform = ""; v.style.opacity = "";
+    const yaAbierta = h.classList.contains("abierta");
+    v.hidden = false; h.hidden = false;
+    v.classList.remove("cerrando"); h.classList.remove("cerrando");
+    if (!yaAbierta) { void h.offsetHeight; }
+    h.classList.add("abierta"); v.classList.add("abierto");
+    h.scrollTop = 0;
+    $("#hoja-cerrar").focus({ preventScroll: true });
   }
   function cerrarHoja() {
-    $("#hoja").hidden = true;
-    $("#velo").hidden = true;
+    const h = $("#hoja"), v = $("#velo");
     S.pago = null; S.accion = null;
-    S.urls.forEach((u) => URL.revokeObjectURL(u)); S.urls = [];
+    if (h.hidden) return;
+    h.classList.remove("abierta"); v.classList.remove("abierto");
+    h.classList.add("cerrando"); v.classList.add("cerrando");
+    h.style.transform = ""; v.style.opacity = "";
+    const urls = S.urls; S.urls = [];
+    clearTimeout(tHoja);
+    tHoja = setTimeout(() => {
+      if (h.classList.contains("abierta")) return;
+      h.hidden = true; v.hidden = true;
+      h.classList.remove("cerrando"); v.classList.remove("cerrando");
+      $("#hoja-cuerpo").textContent = "";
+      urls.forEach((u) => URL.revokeObjectURL(u));
+    }, sinMovimiento() ? 0 : 300);
   }
+
+  // Arrastrar la hoja hacia abajo por la manija o la cabecera: sigue el dedo 1:1.
+  // Se cierra si baja más del 30 % de su alto o con un movimiento rápido; si no, vuelve.
+  (function arrastreHoja() {
+    let y0 = 0, dy = 0, t0 = 0, yPrev = 0, tPrev = 0, vel = 0, activo = false;
+    const h = $("#hoja"), v = $("#velo");
+    const empezar = (e) => {
+      if (!h.classList.contains("abierta") || e.target.closest("button") || (e.pointerType === "mouse" && e.button !== 0)) return;
+      activo = true; y0 = yPrev = e.clientY; t0 = tPrev = performance.now(); dy = 0; vel = 0;
+      h.classList.add("arrastrando");
+      e.currentTarget.setPointerCapture(e.pointerId);
+    };
+    const mover = (e) => {
+      if (!activo) return;
+      const ahora = performance.now();
+      dy = Math.max(0, e.clientY - y0);
+      vel = (e.clientY - yPrev) / Math.max(1, ahora - tPrev);
+      yPrev = e.clientY; tPrev = ahora;
+      h.style.transform = `translateY(${dy}px)`;
+      v.style.opacity = String(Math.max(0, 1 - dy / h.offsetHeight));
+    };
+    const soltar = () => {
+      if (!activo) return;
+      activo = false;
+      h.classList.remove("arrastrando");
+      if (dy > h.offsetHeight * 0.3 || (vel > 0.5 && dy > 10)) cerrarHoja();
+      else { h.style.transform = ""; v.style.opacity = ""; }
+    };
+    ["manija", "hoja-titulo"].forEach((id) => {
+      const el = id === "manija" ? $("#manija") : $(".hoja-cab");
+      el.addEventListener("pointerdown", empezar);
+      el.addEventListener("pointermove", mover);
+      el.addEventListener("pointerup", soltar);
+      el.addEventListener("pointercancel", soltar);
+    });
+  })();
   const url = (blob) => { const u = URL.createObjectURL(blob); S.urls.push(u); return u; };
   const cuandoTxt = (ms) => jornadaDe(ms) === S.jornada ? hora(ms) : `${fecha(ms)}, ${hora(ms)}`;
 
@@ -694,16 +844,17 @@
       if (h.tipo === "anulado") return `Anulado por ${esc(cajero(h.cajero).nombre)} · Motivo: ${esc(h.detalle)}`;
       return esc(h.tipo);
     };
-    return `<p class="etq">Historial</p><ul class="historial">${(p.historial || []).map((h) =>
-      `<li class="h-${esc(h.tipo)}">${txt(h)}<small>${cuandoTxt(h.hora)}</small></li>`).join("")}</ul>`;
+    const lista = p.historial || [];
+    return `<details class="plegable"><summary>Historial <span class="cuenta-h">${plural(lista.length, "movimiento", "movimientos")}</span></summary>
+      <ul class="historial">${lista.map((h) => `<li class="h-${esc(h.tipo)}">${txt(h)}<small>${cuandoTxt(h.hora)}</small></li>`).join("")}</ul></details>`;
   }
 
   async function fotoHtml(fotoId) {
     if (fotoId == null) return `<p class="nota">Sin foto de comprobante.</p>`;
     const f = await DB.leer("fotos", fotoId);
     return f
-      ? `<div class="foto"><img src="${url(f.blob)}" alt="Comprobante"><small>Esta foto se borra sola el ${fecha(f.creado + C.diasRetencionFotos * DIA)}.</small></div>`
-      : `<p class="nota">La foto del comprobante ya se borró (se guardan ${C.diasRetencionFotos} días).</p>`;
+      ? `<div class="foto"><img src="${url(f.blob)}" alt="Comprobante"><small>Esta foto se borra sola el ${fecha(f.creado + S.diasFotos * DIA)}.</small></div>`
+      : `<p class="nota">La foto del comprobante ya se borró (se guardan ${S.diasFotos} días).</p>`;
   }
 
   async function abrirPedido(id) {
@@ -754,6 +905,10 @@
         ? p0.items.map((i) => `<li><span class="q">${i.cant}</span><span>${esc(i.nombre)}</span><span class="precio">${fmt(i.precio * i.cant)}</span></li>`).join("") + (p0.envio ? `<li><span class="q"></span><span>Envío a domicilio</span><span class="precio">${fmt(p0.envio)}</span></li>` : "")
         : pedidos.map((p) => `<li><span class="q"></span><span>${numero(p.numero)}, ${esc(destinoTxt(p.destino))}, ${hora(p.creado)}</span><span class="precio">${fmt(p.total)}</span></li>`).join("")}</ul>`;
     abrirHoja(uno ? `Cobrar ${numero(pedidos[0].numero)}` : `Cobrar ${pedidos.map((p) => numero(p.numero)).join(" + ")}`, `
+      ${uno ? `<div class="acciones-hoja">
+        <button type="button" class="btn sec" data-agregar="${pedidos[0].id}">Agregar productos</button>
+        <button type="button" class="btn sec peligro" data-anular="${pedidos[0].id}">Anular pedido</button>
+      </div>` : ""}
       ${cabeza}
       <p class="etq" id="l-cuenta">¿A qué cuenta llegó la plata?</p>
       <div class="opciones dos" role="radiogroup" aria-labelledby="l-cuenta">
@@ -766,11 +921,8 @@
       </div>
       <p class="etq">Foto del comprobante (opcional)</p>
       <div id="zona-foto"></div>
-      <div class="fijo-abajo"><button type="button" class="btn principal ancho" id="confirmar" disabled>Confirmar pago</button></div>
-      ${uno ? `<div class="acciones-hoja">
-        <button type="button" class="btn" data-agregar="${pedidos[0].id}">Agregar productos</button>
-        <button type="button" class="btn peligro" data-anular="${pedidos[0].id}">Anular pedido</button>
-      </div>${historialHtml(pedidos[0])}` : ""}`);
+      ${uno ? historialHtml(pedidos[0]) : ""}
+      <div class="fijo-abajo"><button type="button" class="btn principal ancho" id="confirmar" disabled>Elige la cuenta</button></div>`);
     pintarDividir();
     pintarPago();
   }
@@ -816,14 +968,16 @@
     if (!!P.foto !== tieneImg || !zf.childElementCount) {
       zf.innerHTML = P.foto
         ? `<div class="foto"><img src="${url(P.foto)}" alt="Comprobante adjunto"><button type="button" class="btn" id="quitar-foto">Quitar</button>
-           <small>Se borra sola a los ${C.diasRetencionFotos} días.</small></div>`
+           <small>Se borra sola a los ${S.diasFotos} días.</small></div>`
         : `<label class="foto-btn"><input type="file" accept="image/*" id="input-foto">Adjuntar foto</label>`;
     }
     const c = $("#confirmar");
     const valido = P.cuenta && P.cajero && divisionValida(P);
     c.disabled = !valido || P.enviando;
     c.textContent = P.enviando ? "Guardando…" : !P.cuenta ? "Elige la cuenta" : !divisionValida(P) ? "Completa la división del pago"
-      : !P.cajero ? "Elige quién confirma" : P.dividido ? `Confirmar · ${partesPago(P).map((x) => fmt(x.monto)).join(" + ")}` : `Confirmar pago · ${fmt(P.total)}`;
+      : !P.cajero ? "Elige quién confirma"
+      : P.dividido ? `Confirmar ${partesPago(P).map((x) => `${fmt(x.monto)} en ${cuenta(x.cuenta).nombre}`).join(" y ")}`
+      : `Confirmar ${fmt(P.total)} en ${cuenta(P.cuenta).nombre}`;
   }
 
   // Reduce la foto para que ocupe poco espacio en el celular.
@@ -876,14 +1030,37 @@
       }
       S.ultimoCajero = P.cajero;
       DB.fijarAjuste("ultimoCajero", P.cajero);
+      vibrar();
+      // La tarjeta pasa de coral a verde y después baja la hoja.
+      const panel = document.querySelector(".panel-cobro");
+      if (panel) panel.classList.add("pagado");
+      if (!sinMovimiento()) await new Promise((ok) => setTimeout(ok, 420));
       cerrarHoja();
       if (S.vista === "buscar") $("#monto").value = "";
       render();
-      toast(`${P.pedidos.map((p) => numero(p.numero)).join(" + ")} pagado: ${partesTxt({ partes })}`);
+      const ids = P.pedidos.map((p) => p.id);
+      toast(`${P.pedidos.map((p) => numero(p.numero)).join(" + ")} pagado en ${partesTxt({ partes })}`,
+        { texto: "Deshacer", fn: () => deshacerPagoRapido(ids, ahora, P.cajero) });
     } finally {
       P.enviando = false;
       if (S.pago === P) pintarPago();
     }
+  }
+
+  // "Deshacer" del aviso de pago (5 s): el pedido vuelve a por cobrar y el pago queda en el historial.
+  async function deshacerPagoRapido(ids, hora, quien) {
+    let n = 0;
+    for (const id of ids) {
+      const p = porId(id);
+      if (!p || p.estado !== "pagado" || p.pago.hora !== hora) continue;
+      const ahora = Date.now();
+      p.historial.push({ tipo: "pago-deshecho", hora: ahora, cajero: quien, detalle: partesTxt(p.pago) });
+      p.pagosAnteriores = (p.pagosAnteriores || []).concat([{ ...p.pago, deshecho: { cajero: quien, hora: ahora } }]);
+      p.pago = null; p.estado = "pendiente";
+      await DB.guardar("pedidos", p); n++;
+    }
+    render();
+    toast(n ? "Pago deshecho: el pedido vuelve a por cobrar." : "Ese pago ya cambió: ábrelo para deshacerlo.");
   }
 
   // ----- Punto 6: anular (con motivo y quién) -----
@@ -975,7 +1152,9 @@
     const zona = $("#resultados");
     const pend = pendientesTodos();
     if (!v) {
-      zona.innerHTML = `<p class="res-info">${pend.length ? `Hay ${plural(pend.length, "pedido pendiente", "pedidos pendientes")} de pago.` : "No hay pedidos pendientes."}</p>`;
+      zona.innerHTML = pend.length
+        ? `<p class="res-info">${plural(pend.length, "pedido espera", "pedidos esperan")} pago, por ${fmt(suma(pend))} en total.</p>`
+        : `<div class="vacio grande">${dibujo("plato")}<b>No hay pedidos por cobrar.</b><span>Cuando guardes un pedido, aquí lo encuentras por su monto.</span><button type="button" class="btn principal" data-vista="nuevo">Tomar un pedido</button></div>`;
       return;
     }
     const exactos = pend.filter((p) => p.total === v).sort((a, b) => a.creado - b.creado);
@@ -1042,6 +1221,33 @@
     if (d === 0) return { cls: "cero", txt: "Cuadra", wa: "✅ Cuadra" };
     return d < 0 ? { cls: "falta", txt: `Faltan ${fmt(-d)}`, wa: `⚠️ Faltan ${fmt(-d)}` } : { cls: "sobra", txt: `Sobran ${fmt(d)}`, wa: `⚠️ Sobran ${fmt(d)}` };
   }
+  // Tarjeta grande de arriba: cuadra, falta/sobra en una cuenta, o cuentas por revisar.
+  const CHULO = `<svg class="chulo" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7"/></svg>`;
+  function estadoCaja(D) {
+    const conMov = D.porCuenta.filter((r) => r.total > 0 || r.banco != null);
+    if (!conMov.length) return { cls: "vacia", titulo: "Aún no hay pagos para cuadrar", sub: "Cuando confirmes pagos, aquí ves si la caja cuadra con el banco." };
+    const malas = conMov.filter((r) => r.banco != null && r.banco !== r.total);
+    if (malas.length) {
+      const r = malas[0], d = r.banco - r.total;
+      return { cls: d < 0 ? "falta" : "sobra", titulo: `${d < 0 ? "Faltan" : "Sobran"} ${fmt(Math.abs(d))} en ${r.m.nombre}`,
+        sub: malas.length > 1 ? `Y ${plural(malas.length - 1, "cuenta más no cuadra", "cuentas más no cuadran")}. Revisa los pagos de cada una.` : "Revisa los pagos de esa cuenta y lo que anotaste." };
+    }
+    const sin = conMov.filter((r) => r.banco == null);
+    if (sin.length) return { cls: "revisar", titulo: `Faltan cuentas por revisar (${sin.length})`, sub: "Escribe abajo lo que dice cada app del banco, el datáfono y el conteo del efectivo." };
+    return { cls: "cuadra", titulo: "La caja cuadra", sub: "Cada cuenta coincide con lo registrado en la app." };
+  }
+  const htmlEstado = (e) => `<p class="estado-tit">${esc(e.titulo)}${e.cls === "cuadra" ? CHULO : ""}</p><p class="estado-sub">${esc(e.sub)}</p>`;
+  let estadoPrevio = null;
+  function pintarEstadoCaja(D) {
+    const el = $("#estado-caja"); if (!el) return;
+    const e = estadoCaja(D);
+    el.className = "estado-caja " + e.cls;
+    el.innerHTML = htmlEstado(e);
+    // El sello solo cae cuando la caja PASA a cuadrar (la única celebración de la app).
+    if (e.cls === "cuadra" && estadoPrevio && estadoPrevio !== "cuadra") { el.classList.remove("cae"); void el.offsetWidth; el.classList.add("cae"); }
+    estadoPrevio = e.cls;
+  }
+
   const nochesConDatos = () => [...new Set([S.jornada, ...S.todos.map((p) => p.jornada), ...S.todos.filter((p) => p.pago).map((p) => p.pago.jornada)])].sort().reverse();
 
   function renderCierre() {
@@ -1065,6 +1271,8 @@
       ${g === "demo" ? `<p class="solo-lectura">Cierre de los datos de ejemplo (no son ventas reales).</p>` : ""}
       ${ro ? `<p class="solo-lectura">Cierre de una noche anterior: solo lectura.</p>` : ""}
 
+      <div id="estado-caja" class="estado-caja" role="status" aria-live="polite"></div>
+
       <div class="cartel">
         <h3 class="cartel-tit">${esc(C.restaurante.nombre)}<span>Cierre de caja, ${esc(etiquetaJornada(J).replace("Noche del ", "noche del "))}</span></h3>
         <p class="cobrado"><small>Cobrado</small><span class="num">${fmt(suma(D.pag))}</span></p>
@@ -1077,14 +1285,15 @@
 
       <h3>Por cuenta</h3>
       <p class="nota">${ro ? "Valores anotados esa noche." : "Escribe lo que dice cada app del banco, el datáfono o el conteo del efectivo: el sello dice si cuadra."}</p>
+      ${D.porCuenta.length ? "" : `<div class="vacio grande">${dibujo("plato")}<b>No hubo pagos esa noche.</b><span>Los pagos que confirmes en Pedidos aparecen aquí por cuenta.</span><button type="button" class="btn" data-vista="pedidos">Ver los pedidos</button></div>`}
       ${D.porCuenta.map((r) => { const d = difTxt(r); return `
         <div class="medio">
           <div class="fila"><b>${esc(r.m.nombre)}</b><span class="num">${fmt(r.total)}</span></div>
-          <div class="riel" aria-hidden="true"><i style="width:${Math.round(r.total / maxCuenta * 100)}%"></i></div>
+          <div class="riel" aria-hidden="true"><i data-ancho="${Math.round(r.total / maxCuenta * 100)}"></i></div>
           <div class="fila2"><span class="cuenta">${plural(r.n, "pago", "pagos")} en la app</span><span class="sello ${d.cls}" data-dif="${esc(r.m.id)}">${d.txt}</span></div>
           <label><span>${esc(etiquetaBanco(r.m))}</span>
             <input inputmode="numeric" data-banco="${esc(r.m.id)}" data-grupo-banco="${g}" value="${r.banco == null ? "" : fmt(r.banco)}" placeholder="$0" ${ro ? "disabled" : ""} aria-label="${esc(etiquetaBanco(r.m))}, ${esc(r.m.nombre)}"></label>
-        </div>`; }).join("") || `<p class="vacio">No hubo pagos esa noche.</p>`}
+        </div>`; }).join("")}
 
       <h3>${ro ? "Siguen sin cobrar" : "Sin cobrar"} <span class="num">${D.pend.length ? `${D.pend.length} · ${fmt(suma(D.pend))}` : "0"}</span></h3>
       ${D.pend.length ? D.pend.map((p) => filaPedido(p, ro)).join("") : `<p class="vacio">No quedan pedidos por cobrar.</p>`}
@@ -1094,19 +1303,22 @@
         ${D.anul.map((p) => `<tr><td>${chipNumero(p, "mini")}</td><td>${esc(p.anulacion.motivo)}</td><td>${esc(cajero(p.anulacion.cajero).nombre)}</td><td class="der num">${fmt(p.total)}</td></tr>`).join("")}
       </tbody></table>` : ""}
 
-      <h3>Quién confirmó</h3>
-      ${D.porCajero.length ? `<table class="tabla"><thead><tr><th>Cajero</th><th class="der">Pagos</th><th class="der">Total</th></tr></thead><tbody>
+      ${D.porCajero.length ? `<details class="plegable"><summary>Quién confirmó <span class="cuenta-h">${plural(D.porCajero.length, "cajero", "cajeros")}</span></summary>
+        <table class="tabla"><thead><tr><th>Cajero</th><th class="der">Pagos</th><th class="der">Total</th></tr></thead><tbody>
         ${D.porCajero.map((r) => `<tr><td>${esc(r.c.nombre)}</td><td class="der num">${r.n}</td><td class="der num">${fmt(r.total)}</td></tr>`).join("")}
-      </tbody></table>
-      <p class="etq">Detalle de cada pago</p>
-      <table class="tabla"><thead><tr><th>Pedido</th><th>Cuenta</th><th>Confirmó</th><th class="der">Total</th></tr></thead><tbody>
-        ${D.pag.slice().sort((a, b) => a.pago.hora - b.pago.hora).map((p) => `<tr><td>${chipNumero(p, "mini")}${p.jornada !== J ? `<br><small class="nota">${esc(jornadaCorta(p.jornada))}</small>` : ""}</td><td>${esc(partesTxt(p.pago))}</td><td>${esc(cajero(p.pago.cajero).nombre)}</td><td class="der num">${fmt(p.total)}</td></tr>`).join("")}
-      </tbody></table>` : `<p class="vacio">No hay pagos confirmados.</p>`}
+        </tbody></table></details>
+      <details class="plegable"><summary>Detalle de cada pago <span class="cuenta-h">${plural(D.pag.length, "pago", "pagos")}</span></summary>
+        <table class="tabla"><thead><tr><th>Pedido</th><th>Cuenta</th><th>Confirmó</th><th class="der">Total</th></tr></thead><tbody>
+        ${D.pag.slice().sort((a, b) => a.pago.hora - b.pago.hora).map((p) => `<tr><td>${chipNumero(p, "mini")}${p.jornada !== J ? `<small class="nota">${esc(jornadaCorta(p.jornada))}</small>` : ""}</td><td>${esc(partesTxt(p.pago))}</td><td>${esc(cajero(p.pago.cajero).nombre)}</td><td class="der num">${fmt(p.total)}</td></tr>`).join("")}
+        </tbody></table></details>` : ""}
 
       <div class="acciones">
         <a class="btn principal" id="whatsapp" target="_blank" rel="noopener">Enviar cierre por WhatsApp</a>
         <button type="button" class="btn" id="copiar">Copiar texto del cierre</button>
       </div>`;
+    document.querySelectorAll("#cierre [data-ancho]").forEach((i) => { i.style.width = i.dataset.ancho + "%"; });
+    estadoPrevio = null;
+    pintarEstadoCaja(D);
     actualizarEnlaceWhatsApp();
   }
 
@@ -1168,58 +1380,72 @@
 
   function renderAjustes() {
     const ultima = S.ultimaExportacion ? `${fecha(S.ultimaExportacion)}, ${hora(S.ultimaExportacion)}` : "Nunca";
+    const portada = MODO_DEMO && C.portada === true;
     $("#ajustes").innerHTML = `
-      <h3>Pantalla de Nuevo pedido</h3>
+      <h3>Pantalla de pedidos</h3>
       <div class="grupo">
-        <div class="opcion"><span>Vista compacta<small class="nota" style="display:block;margin:2px 0 0">Una línea por producto, sin dibujos ni fotos: solo nombre y precio, más rápida de leer.</small></span>
+        <div class="opcion"><span>Vista compacta<small class="nota">Una línea por producto, sin dibujos: solo nombre y precio.</small></span>
           <button type="button" class="sw" role="switch" aria-checked="${S.vistaCompacta}" id="sw-compacta" aria-label="Vista compacta"></button></div>
+        ${portada ? `<div class="opcion"><span>Portada del demo<small class="nota">La presentación que sale la primera vez.</small></span>
+          <button type="button" class="mini" id="ver-portada">Ver otra vez</button></div>` : ""}
       </div>
-      <p class="nota">Se guarda solo en este celular: cada celular puede tener la suya.</p>
+      <p class="nota">Se guarda solo en este celular.</p>
 
       <h3>Cajeros</h3>
       <div class="grupo">
         ${S.cajeros.map(filaCajero).join("")}
         <form class="agregar" id="form-cajero">
-          <input id="nuevo-cajero" placeholder="Nombre del cajero" maxlength="30" autocomplete="off" aria-label="Nombre del nuevo cajero">
+          <input id="nuevo-cajero" placeholder="Nombre del cajero" maxlength="30" autocomplete="off" enterkeyhint="done" aria-label="Nombre del nuevo cajero">
           <button type="submit" class="btn">Agregar</button>
         </form>
       </div>
-      <p class="nota">Al agregar un cajero se le pide crear su PIN de 4 dígitos. Los PIN se guardan cifrados en este celular: no van en el código ni en las copias. Los cajeros inactivos no aparecen al cobrar, pero siguen en los cierres anteriores.</p>
-      ${MODO_DEMO ? "" : `<div class="acciones" style="margin-top:10px"><button type="button" class="btn" id="cambiar-pin-dueno">Cambiar PIN del dueño</button></div>`}
+      <p class="nota">Cada cajero confirma pagos con su PIN de 4 dígitos. Los PIN se guardan cifrados en este celular: no van en el código ni en las copias.</p>
+      ${MODO_DEMO ? "" : `<div class="acciones"><button type="button" class="btn" id="cambiar-pin-dueno">Cambiar PIN del dueño</button></div>`}
 
       <h3>Cuentas activas</h3>
       <div class="grupo">
-        ${S.cuentas.map((m) => `<div class="opcion"><span>${esc(m.nombre)}${m.tipo === "transferencia" ? ` <small class="nota">· pide revisar el banco</small>` : ""}</span>
+        ${S.cuentas.map((m) => `<div class="opcion"><span>${esc(m.nombre)}${m.tipo === "transferencia" ? `<small class="nota">Pide revisar el banco antes de confirmar.</small>` : ""}</span>
           <button type="button" class="sw" role="switch" aria-checked="${m.activo}" data-sw-cuenta="${esc(m.id)}" aria-label="${esc(m.nombre)} activa"></button></div>`).join("")}
       </div>
+
+      <h3>Fotos de comprobantes</h3>
+      <div class="segmentos" role="radiogroup" aria-label="Días que se guardan las fotos">
+        ${[7, 15, 30].map((d) => `<button type="button" role="radio" data-dias-fotos="${d}" aria-checked="${S.diasFotos === d}">${d} días</button>`).join("")}
+      </div>
+      <p class="nota">Pasado ese tiempo las fotos se borran solas de este celular. Son datos personales de los clientes (Ley 1581 de 2012).</p>
 
       <h3>Copia de seguridad</h3>
       <div class="grupo">
         <div class="opcion"><span>Última copia exportada</span><b>${esc(ultima)}</b></div>
         <div class="opcion"><span>Guardado protegido del navegador</span><b>${S.persistente ? "Activado" : DB.persistente ? "No concedido" : "No disponible"}</b></div>
       </div>
-      <div class="acciones" style="margin-top:10px">
-        <button type="button" class="btn principal" id="exportar">Exportar copia</button>
-        <label class="btn foto-btn" style="border-style:solid">Importar copia<input type="file" accept=".json,application/json" id="input-importar"></label>
+      <div class="acciones">
+        <button type="button" class="btn principal" id="exportar">Exportar copia cifrada</button>
+        <label class="btn archivo">Importar copia<input type="file" accept=".json,application/json" id="input-importar"></label>
       </div>
-      <p class="nota">La copia es un archivo con pedidos, pagos y ajustes (sin fotos ni PIN). Guárdala fuera del celular, por ejemplo en tu WhatsApp o en Drive. Importar reemplaza los datos de este celular: antes se descarga sola una copia de lo actual.</p>
-      ${S.respaldos.length ? `<p class="etq">Copias automáticas en este celular</p>
-      <div class="grupo">${S.respaldos.map((r) => `<div class="opcion"><span>${esc(r.motivo)}<small class="nota" style="display:block">${fecha(r.creado)}, ${hora(r.creado)} · ${plural(r.pedidos.length, "pedido", "pedidos")}</small></span>
-        <button type="button" class="mini" data-bajar-respaldo="${r.id}">Descargar</button></div>`).join("")}</div>
-      <p class="nota">Se guardan solas antes de actualizar el formato de los datos y antes de importar. Para recuperar una: Descargar y luego Importar copia.</p>` : ""}
+      <p class="nota">La copia lleva pedidos, pagos y ajustes, cifrada con una clave que eliges al exportar. Puedes incluir las fotos o no. Guárdala fuera del celular, por ejemplo en Drive. Importar reemplaza los datos de este celular; lo de antes queda 7 días en una copia automática.</p>
+      ${S.respaldos.length ? `<p class="etq">Copias automáticas (se borran a los 7 días)</p>
+      <div class="grupo">${S.respaldos.map((r) => `<div class="opcion"><span>${esc(r.motivo)}<small class="nota">${fecha(r.creado)}, ${hora(r.creado)}, ${plural(r.pedidos.length, "pedido", "pedidos")}</small></span>
+        <button type="button" class="mini" data-bajar-respaldo="${Number(r.id)}">Descargar</button></div>`).join("")}</div>` : ""}
+
+      <h3>Seguridad</h3>
+      <div class="grupo">
+        <div class="opcion"><span>Bloqueo de la caja</span><b>15 min sin uso</b></div>
+        <div class="opcion"><span>Ajustes y Cierre</span><b>Piden el PIN tras 5 min</b></div>
+        <div class="opcion"><span>PIN equivocado 5 veces</span><b>Espera 30 s, 2 min, 10 min</b></div>
+      </div>
 
       <h3>Datos y privacidad</h3>
       <div class="grupo">
         <div class="opcion"><span>Restaurante</span><b>${esc(C.restaurante.nombre)}</b></div>
         <div class="opcion"><span>Envío a domicilio</span><b>${ENVIO ? fmt(ENVIO) : "No se cobra"}</b></div>
-        <div class="opcion"><span>Fotos de comprobantes</span><b>Se borran a los ${C.diasRetencionFotos} días</b></div>
         <div class="opcion"><span>Dónde se guardan los datos</span><b>${DB.persistente ? "En este celular" : "Solo mientras esté abierta"}</b></div>
       </div>
-      <p class="nota">Nombre, logo, colores, menú, cuentas y envío se cambian en el archivo de configuración (js/config.js). Las fotos se borran solas por protección de datos personales (Ley 1581 de 2012).</p>
+      <p class="nota">Nombre, logo, color, menú, cuentas y envío se cambian en el archivo de configuración (js/config.js).</p>
 
       ${MODO_DEMO ? `<h3>Demostración</h3>
       <button type="button" class="btn peligro ancho" id="reiniciar">Volver a los datos de ejemplo</button>
-      <p class="nota">Deja el demo como nuevo: quita todos los pedidos de ejemplo (también los que se hicieron a mano en la demostración) y carga otra vez los 15 de ejemplo. Pide el PIN del dueño.</p>` : ""}`;
+      <p class="nota">Quita todos los pedidos de ejemplo, también los hechos a mano, y carga otra vez los de ejemplo.</p>` : ""}`;
   }
 
   async function guardarListas() {
@@ -1263,7 +1489,7 @@
       ? { clave: a.clave, valor: a.valor.map(({ pin, ...resto }) => resto) } : a);
 
   function descargar(datos, nombre) {
-    const blob = new Blob([JSON.stringify(datos, null, 1)], { type: "application/json" });
+    const blob = new Blob([JSON.stringify(datos)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = nombre;
@@ -1271,8 +1497,69 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
 
-  async function copiaActual() {
-    return {
+  // ----- Cifrado de copias (10.6): AES-GCM con llave PBKDF2-SHA256 (600.000 vueltas, sal al azar) -----
+  async function llaveCopia(clave, sal, it) {
+    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(clave), "PBKDF2", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: sal, iterations: it }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  }
+  async function cifrarCopia(datos, clave) {
+    const sal = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const k = await llaveCopia(clave, sal, ITER_COPIA);
+    const c = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, k, new TextEncoder().encode(JSON.stringify(datos)));
+    return { app: "CajaClara", formato: datos.formato, exportado: datos.exportado,
+      cifrado: { alg: "AES-GCM-256", kdf: "PBKDF2-SHA256", it: ITER_COPIA, sal: aB64(sal), iv: aB64(iv) }, datos: aB64(new Uint8Array(c)) };
+  }
+  async function descifrarCopia(sobre, clave) {
+    const z = sobre.cifrado;
+    if (!z || z.alg !== "AES-GCM-256" || z.kdf !== "PBKDF2-SHA256" || !Number.isInteger(z.it) || z.it < 100000 || z.it > 5000000) throw new Error("formato");
+    const k = await llaveCopia(clave, deB64(z.sal), z.it);
+    const txt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: deB64(z.iv) }, k, deB64(sobre.datos));
+    return JSON.parse(new TextDecoder().decode(txt));
+  }
+
+  /*
+   * Ventana para escribir la clave de una copia.
+   *  repetir: pide la clave dos veces (al exportar).  fotos: cuántas fotos hay (muestra la casilla).
+   *  verificar(clave): async, devuelve un texto de error o nada (al abrir una copia).
+   * Devuelve { clave, fotos } o null si cancelan.
+   */
+  function pedirClave({ titulo, texto, si, repetir = false, fotos = 0, verificar = null }) {
+    return new Promise((ok) => {
+      const m = $("#clave"), f = $("#form-clave"), c1 = $("#clave-1"), c2 = $("#clave-2"), err = $("#clave-error");
+      $("#clave-titulo").textContent = titulo;
+      $("#clave-texto").textContent = texto;
+      $("#clave-si").textContent = si;
+      $("#clave-2-et").hidden = !repetir;
+      $("#clave-aviso").hidden = !repetir;
+      $("#clave-fotos-et").hidden = !fotos;
+      $("#clave-fotos").checked = false;
+      $("#clave-fotos-txt").textContent = `Incluir las fotos de comprobantes (${fotos})`;
+      c1.value = ""; c2.value = ""; err.textContent = "";
+      c1.autocomplete = repetir ? "new-password" : "current-password";
+      m.hidden = false;
+      c1.focus();
+      const fin = (v) => { m.hidden = true; f.onsubmit = null; $("#clave-no").onclick = null; c1.value = ""; c2.value = ""; ok(v); };
+      $("#clave-no").onclick = () => fin(null);
+      f.onsubmit = async (e) => {
+        e.preventDefault();
+        const clave = c1.value;
+        if (repetir && clave.length < 10) { err.textContent = "La clave debe tener 10 caracteres o más."; return c1.focus(); }
+        if (repetir && clave !== c2.value) { err.textContent = "Las dos claves no son iguales."; return c2.focus(); }
+        if (!clave) return c1.focus();
+        if (verificar) {
+          $("#clave-si").disabled = true; err.textContent = "Abriendo la copia…";
+          const malo = await verificar(clave);
+          $("#clave-si").disabled = false;
+          if (malo) { err.textContent = malo; c1.select(); return; }
+        }
+        fin({ clave, fotos: !!fotos && $("#clave-fotos").checked });
+      };
+    });
+  }
+
+  async function copiaActual(conFotos) {
+    const datos = {
       app: "CajaClara",
       formato: FORMATO,
       exportado: new Date().toISOString(),
@@ -1280,21 +1567,38 @@
       pedidos: await DB.todos("pedidos"),
       ajustes: ajustesParaCopia(await DB.todos("ajustes"))
     };
+    if (conFotos) {
+      datos.fotos = [];
+      for (const f of await DB.todos("fotos")) {
+        datos.fotos.push({ id: f.id, pedidoId: f.pedidoId, creado: f.creado, tipo: f.blob.type, datos: aB64(new Uint8Array(await f.blob.arrayBuffer())) });
+      }
+    }
+    return datos;
   }
   const sello = () => { const d = new Date(); return `${claveFecha(d)}-${String(d.getHours()).padStart(2, "0")}${String(d.getMinutes()).padStart(2, "0")}`; };
 
   async function exportarCopia() {
-    descargar(await copiaActual(), `cajaclara-copia-${sello()}.json`);
+    if (!hayCifrado()) return toast("Este navegador no permite cifrar. Abre la app con https.");
+    const nFotos = (await DB.todos("fotos")).length;
+    const r = await pedirClave({
+      titulo: "Exportar copia cifrada",
+      texto: "La copia queda cifrada con una clave que eliges tú, de 10 caracteres o más. Sin la clave nadie la puede leer.",
+      si: "Exportar copia", repetir: true, fotos: nFotos
+    });
+    if (!r) return;
+    toast("Cifrando la copia…");
+    descargar(await cifrarCopia(await copiaActual(r.fotos), r.clave), `cajaclara-copia-${sello()}.json`);
     S.ultimaExportacion = Date.now();
     await DB.fijarAjuste("ultimaExportacion", S.ultimaExportacion);
     render();
-    toast("Copia exportada. Guárdala fuera del celular.");
+    toast(r.fotos ? "Copia cifrada exportada, con fotos. Guárdala fuera del celular." : "Copia cifrada exportada. Guárdala fuera del celular.");
   }
 
-  // Copia automática dentro del celular (almacén "respaldos"). Se guardan las últimas 5.
+  // Copia automática dentro del celular (almacén "respaldos"): las últimas 5, y ninguna de más de 7 días.
   async function guardarRespaldo(motivo, formato, pedidos, ajustes) {
     // El formato 2 guardaba PIN en texto (cajerosExtra): en el respaldo se quitan.
-    ajustes = ajustes.map((a) => a.clave === "cajerosExtra" && Array.isArray(a.valor) ? { clave: a.clave, valor: a.valor.map(({ pin, ...r }) => r) } : a);
+    ajustes = ajustes.map((a) => a.clave === "cajerosExtra" && Array.isArray(a.valor) ? { clave: a.clave, valor: a.valor.map(({ pin, ...r }) => r) } : a)
+      .filter((a) => a.clave !== "pines");
     await DB.guardar("respaldos", { creado: Date.now(), motivo, formato, pedidos, ajustes });
     const todos = (await DB.todos("respaldos")).sort((a, b) => b.creado - a.creado);
     for (const r of todos.slice(RESPALDOS_GUARDADOS)) await DB.borrar("respaldos", r.id);
@@ -1302,45 +1606,67 @@
 
   async function bajarRespaldo(id) {
     const r = await DB.leer("respaldos", id);
-    if (!r) return;
-    descargar({ app: "CajaClara", formato: r.formato, exportado: new Date(r.creado).toISOString(), restaurante: C.restaurante.nombre,
-      respaldoAutomatico: r.motivo, pedidos: r.pedidos, ajustes: ajustesParaCopia(r.ajustes) }, `cajaclara-respaldo-${claveFecha(new Date(r.creado))}-${r.id}.json`);
-    toast("Respaldo descargado. Para recuperarlo, usa Importar copia.");
+    if (!r || !hayCifrado()) return;
+    const c = await pedirClave({ titulo: "Descargar copia automática", texto: "Se descarga cifrada con la clave que elijas, de 10 caracteres o más.", si: "Descargar", repetir: true });
+    if (!c) return;
+    const datos = { app: "CajaClara", formato: r.formato, exportado: new Date(r.creado).toISOString(), restaurante: C.restaurante.nombre,
+      respaldoAutomatico: r.motivo, pedidos: r.pedidos, ajustes: ajustesParaCopia(r.ajustes) };
+    descargar(await cifrarCopia(datos, c.clave), `cajaclara-respaldo-${claveFecha(new Date(r.creado))}-${r.id}.json`);
+    toast("Copia descargada. Para recuperarla, usa Importar copia.");
   }
 
   const ctxMigrar = () => ({ config: C, jornadaDe, crearCredencial: hayCifrado() ? crearCredencial : null });
 
-  // Punto 3: importar con respaldo y revisión del formato.
+  // Importar: tamaño máximo, clave si viene cifrada, formato, y CADA registro pasa por DB.validar.
+  // Si un solo dato no cuadra, se rechaza el archivo entero y no se toca nada.
+  const avisar = (titulo, texto) => preguntar({ titulo, texto, si: "Entendido", no: "Cerrar" });
   async function importarCopia(file) {
+    if (file.size > MAX_COPIA) return avisar("No se importó", "El archivo pesa más de 20 MB: no es una copia de CajaClara. Tus datos no se tocaron.");
     let datos;
     try { datos = JSON.parse(await file.text()); } catch (e) { return toast("Ese archivo no es una copia de CajaClara."); }
+    if (!datos || typeof datos !== "object" || datos.app !== "CajaClara") return toast("Ese archivo no es una copia de CajaClara.");
+    if (datos.cifrado) {
+      if (!hayCifrado()) return toast("Este navegador no puede abrir copias cifradas. Abre la app con https.");
+      const sobre = datos;
+      const r = await pedirClave({
+        titulo: "Abrir copia cifrada", texto: "Escribe la clave con la que se exportó esta copia.", si: "Abrir copia",
+        verificar: async (clave) => { try { datos = await descifrarCopia(sobre, clave); return null; } catch (e) { return "Esa clave no abre la copia. Revisa mayúsculas y espacios."; } }
+      });
+      if (!r) return;
+    }
     if (!datos || datos.app !== "CajaClara" || !Array.isArray(datos.pedidos) || !Array.isArray(datos.ajustes)) return toast("Ese archivo no es una copia de CajaClara.");
     const f = datos.formato;
-    if (!Number.isInteger(f) || f < 1) {
-      return preguntar({ titulo: "No se importó", texto: "No se reconoce el formato de esta copia. Tus datos no se tocaron.", si: "Entendido", no: "Cerrar" });
+    if (!Number.isInteger(f) || f < 1) return avisar("No se importó", "No se reconoce el formato de esta copia. Tus datos no se tocaron.");
+    if (f > FORMATO) return avisar("Copia de una versión más nueva", `Esta copia tiene el formato ${f} y esta app lee hasta el ${FORMATO}. Actualiza la app (ábrela con internet) y vuelve a intentarlo. Tus datos no se tocaron.`);
+
+    // Convertir al formato actual (si es vieja) y revisar todo ANTES de tocar nada.
+    let conv, ajustes, fotos = null;
+    try {
+      const limpios = datos.ajustes.filter((a) => a && typeof a === "object" && typeof a.clave === "string" && !AJUSTES_LOCALES.includes(a.clave));
+      conv = await MIGRAR.convertir({ pedidos: datos.pedidos, ajustes: limpios }, f, ctxMigrar());
+      ajustes = conv.ajustes.filter((a) => !AJUSTES_LOCALES.includes(a.clave));
+      ajustes.push({ clave: "ultimaExportacion", valor: Date.parse(datos.exportado) || Date.now() });
+      conv.pedidos.forEach((p) => DB.validar("pedidos", p));
+      if (new Set(conv.pedidos.map((p) => p.id)).size !== conv.pedidos.length) throw new Error("hay dos pedidos con el mismo id");
+      ajustes.forEach((a) => DB.validar("ajustes", a));
+      if (datos.fotos != null) {
+        if (!Array.isArray(datos.fotos) || datos.fotos.length > 5000) throw new Error("fotos");
+        fotos = datos.fotos.map((x) => ({ id: x.id, pedidoId: x.pedidoId, creado: x.creado, blob: new Blob([deB64(String(x.datos))], { type: String(x.tipo) }) }));
+        fotos.forEach((x) => DB.validar("fotos", x));
+      }
+    } catch (e) {
+      return avisar("No se importó", `La copia tiene un dato que no es válido (${e.name === "DatoInvalido" ? e.message : "formato dañado"}). No se importó nada y tus datos no se tocaron.`);
     }
-    if (f > FORMATO) {
-      return preguntar({ titulo: "Copia de una versión más nueva", texto: `Esta copia tiene el formato ${f} y esta app lee hasta el ${FORMATO}. Actualiza la app (ábrela con internet) y vuelve a intentarlo. Tus datos no se tocaron.`, si: "Entendido", no: "Cerrar" });
-    }
+    const pinesImportados = conv.ajustes.find((a) => a.clave === "pines"); // de cajerosExtra viejos (formato 2)
+
     const ok = await preguntar({
       titulo: "¿Importar esta copia?",
-      texto: `Copia del ${fecha(Date.parse(datos.exportado))} con ${plural(datos.pedidos.length, "pedido", "pedidos")}. Reemplaza los pedidos y ajustes de este celular. Antes se descarga sola una copia de lo que hay ahora. Las fotos y los PIN de este celular se conservan.`,
+      texto: `Copia del ${fecha(Date.parse(datos.exportado) || Date.now())} con ${plural(conv.pedidos.length, "pedido", "pedidos")}${fotos ? ` y ${plural(fotos.length, "foto", "fotos")}` : ""}. Reemplaza los pedidos y ajustes de este celular. Lo de ahora queda en una copia automática por 7 días (Ajustes). Los PIN de este celular se conservan.`,
       si: "Sí, importar", no: "Cancelar"
     });
     if (!ok) return;
-
-    // 1. Respaldo de lo actual: se descarga el archivo y además queda una copia en el celular.
-    const actual = await copiaActual();
-    descargar(actual, `cajaclara-antes-de-importar-${sello()}.json`);
-    await guardarRespaldo("Antes de importar una copia", FORMATO, actual.pedidos, await DB.todos("ajustes"));
-
-    // 2. Convertir la copia al formato actual (si es vieja) y reemplazar en una sola transacción.
-    const limpios = datos.ajustes.filter((a) => a && a.clave && !AJUSTES_LOCALES.includes(a.clave));
-    const conv = await MIGRAR.convertir({ pedidos: datos.pedidos, ajustes: limpios }, f, ctxMigrar());
-    const pinesImportados = conv.ajustes.find((a) => a.clave === "pines"); // de cajerosExtra viejos (formato 2)
-    const ajustes = conv.ajustes.filter((a) => !AJUSTES_LOCALES.includes(a.clave));
-    ajustes.push({ clave: "ultimaExportacion", valor: Date.parse(datos.exportado) || Date.now() });
-    await DB.lote({ vaciarPedidos: true, vaciarAjustesSalvo: AJUSTES_LOCALES, pedidos: conv.pedidos, ajustes });
+    await guardarRespaldo("Antes de importar una copia", FORMATO, await DB.todos("pedidos"), await DB.todos("ajustes"));
+    await DB.lote({ vaciarPedidos: true, vaciarAjustesSalvo: AJUSTES_LOCALES, pedidos: conv.pedidos, ajustes, fotos });
     if (pinesImportados) { // solo agrega PIN de cajeros que este celular no tenga
       for (const [id, cred] of Object.entries(pinesImportados.valor.cajeros || {})) if (!S.pines.cajeros[id]) S.pines.cajeros[id] = cred;
       await guardarPines();
@@ -1348,7 +1674,7 @@
     await cargarAjustes();
     await cargarTodo();
     render();
-    toast(`Copia importada: ${plural(datos.pedidos.length, "pedido", "pedidos")}. La copia anterior se descargó.`);
+    toast(`Copia importada: ${plural(conv.pedidos.length, "pedido", "pedidos")}.`);
   }
 
   // =====================================================
@@ -1379,12 +1705,19 @@
     S.cuentas = C.cuentas.map((m) => ({ ...m, activo: cu[m.id] ?? m.activo !== false }));
     S.ultimoCajero = await DB.ajuste("ultimoCajero", null);
     S.vistaCompacta = (await DB.ajuste("vistaCompacta", false)) === true;
+    const dias = await DB.ajuste("diasFotos", null);
+    const base = [7, 15, 30].includes(C.diasRetencionFotos) ? C.diasRetencionFotos : 30;
+    S.diasFotos = [7, 15, 30].includes(dias) ? dias : base;
   }
 
-  // Borra fotos de comprobantes más viejas que diasRetencionFotos (Ley 1581).
+  // Borra fotos de comprobantes más viejas que los días elegidos en Ajustes (Ley 1581)
+  // y las copias automáticas internas de más de 7 días.
   async function purgarFotos() {
-    const limite = Date.now() - (C.diasRetencionFotos ?? 30) * DIA;
+    const limite = Date.now() - S.diasFotos * DIA;
     for (const f of await DB.todos("fotos")) if (f.creado < limite) await DB.borrar("fotos", f.id);
+    // Copias automáticas internas: se borran a los 7 días.
+    const limiteR = Date.now() - DIAS_RESPALDO * DIA;
+    for (const r of await DB.todos("respaldos")) if (r.creado < limiteR) await DB.borrar("respaldos", r.id);
   }
 
   // Quita solo pedidos marcados demo: true (DB.borrarPedidoDemo lo vuelve a revisar).
@@ -1440,12 +1773,15 @@
       await guardarRespaldo(`Antes de actualizar los datos (formato ${desde} → ${FORMATO})`, desde, pedidos, ajustes);
       const conv = await MIGRAR.convertir({ pedidos, ajustes }, desde, ctxMigrar());
       const quedan = new Set(conv.ajustes.map((a) => a.clave));
-      await DB.lote({
-        pedidos: conv.pedidos,
-        ajustes: conv.ajustes,
-        borrarAjustes: ajustes.map((a) => a.clave).filter((k) => !quedan.has(k))
-      });
-      S.migrado = { desde, pedidos: conv.pedidos.length };
+      try {
+        // lote() valida cada registro: si uno no cuadra no se escribe nada y los datos quedan como estaban.
+        await DB.lote({
+          pedidos: conv.pedidos,
+          ajustes: conv.ajustes,
+          borrarAjustes: ajustes.map((a) => a.clave).filter((k) => !quedan.has(k))
+        });
+        S.migrado = { desde, pedidos: conv.pedidos.length };
+      } catch (e) { S.migracionFallida = e.message; }
     });
   }
 
@@ -1488,6 +1824,8 @@
     const t = e.target.closest("button, a");
     if (!t || t.closest("#teclado")) return;
     const d = t.dataset;
+    if (d.desbloquear) return desbloquear(d.desbloquear);
+    if (SESION.bloqueada) return;
     if (t.id === "aviso-copia") return irA("ajustes");
     if (d.vista) return irA(d.vista);
     if (d.cat != null) return irACategoria(+d.cat);
@@ -1547,6 +1885,14 @@
       return renderAjustes();
     }
     if (t.id === "exportar") return exportarCopia();
+    if (d.diasFotos) {
+      S.diasFotos = +d.diasFotos;
+      await DB.fijarAjuste("diasFotos", S.diasFotos);
+      await purgarFotos();
+      toast(`Las fotos se guardan ${S.diasFotos} días.`);
+      return renderAjustes();
+    }
+    if (t.id === "ver-portada") return window.PORTADA && PORTADA.mostrar();
     if (d.bajarRespaldo) return bajarRespaldo(+d.bajarRespaldo);
     if (d.cambiarPin) { if (!await autorizarInicio()) return; await cambiarPinCajero(d.cambiarPin); return render(); }
     if (t.id === "cambiar-pin-dueno") {
@@ -1574,7 +1920,7 @@
         await DEMO.cargar({ jornada: jornadaActual(), productoPorId, envio: ENVIO, textoPago: (partes) => partesTxt({ partes }) });
         await DB.fijarAjuste("demoVersion", DEMO.version);
       });
-      S.carrito.clear(); S.agregarA = null; S.cierreGrupo = null; S.cierreJornada = null; S.ajustesAbiertos = false;
+      S.carrito.clear(); S.agregarA = null; S.cierreGrupo = null; S.cierreJornada = null; SESION.duenoHasta = 0;
       await cargarAjustes(); await cargarTodo();
       toast("Datos de ejemplo cargados.");
       return irA("pedidos");
@@ -1620,6 +1966,7 @@
       const d = difTxt(r);
       const out = document.querySelector(`[data-dif="${el.dataset.banco}"]`);
       out.className = "sello " + d.cls; out.textContent = d.txt;
+      pintarEstadoCaja(datosCierre(J, g));
       actualizarEnlaceWhatsApp();
     }
   });
@@ -1636,12 +1983,16 @@
 
   // Si cambia la jornada (pasan las 6 a.m.) o se vuelve a la app, recargar.
   document.addEventListener("visibilitychange", async () => {
-    if (document.hidden) return;
+    if (document.hidden) { SESION.ocultoDesde = Date.now(); return; }
+    if (SESION.ocultoDesde && Date.now() - SESION.ocultoDesde > FONDO_MAX) bloquearCaja("La app estuvo más de 5 minutos en segundo plano. Toca tu nombre y escribe tu PIN.");
+    SESION.ocultoDesde = 0;
     if (jornadaActual() !== S.jornada) { await cambioDeJornada(); render(); }
     purgarFotos();
   });
 
   window.addEventListener("scroll", espiarCategoria, { passive: true });
+  ["pointerdown", "keydown"].forEach((ev) => document.addEventListener(ev, tocar, { capture: true, passive: true }));
+  setInterval(revisarSesion, 10000);
   // Buscador: al escribir y tocar "Ir" en el teclado, se cierra el teclado para ver los resultados.
   document.addEventListener("keydown", (e) => { if (e.target.id === "buscar-prod" && e.key === "Enter") e.target.blur(); });
   new ResizeObserver(medir).observe($(".top"));
@@ -1673,7 +2024,12 @@
     await asegurarDemo();
     await cargarTodo();
     irA("nuevo");
+    // Portada del demo: sale una vez (en Ajustes se puede ver otra vez).
+    if (window.PORTADA && PORTADA.activa && !(await DB.ajuste("portadaVista", false))) {
+      PORTADA.mostrar(() => DB.fijarAjuste("portadaVista", true));
+    }
     if (S.migrado) toast(`Datos actualizados al formato nuevo sin borrar nada (${plural(S.migrado.pedidos, "pedido", "pedidos")}). Hay una copia automática en Ajustes.`);
+    if (S.migracionFallida) avisar("No se pudieron actualizar los datos", `Hay un dato guardado que no cumple las reglas (${S.migracionFallida}). No se cambió nada. Exporta una copia y escríbele a quien te instaló la app.`);
     if (S.formatoNuevo) toast("Estos datos son de una versión más nueva de la app. Ábrela con internet para actualizarla.");
     setInterval(purgarFotos, 30 * 60000);
 
@@ -1681,22 +2037,5 @@
     if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
       try { await navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }); } catch (e) { /* el visor no lo permite: la app funciona igual */ }
     }
-    revisarConfigNueva();
   })();
-
-  // Punto 12 (segundo seguro): si hay internet y config.js cambió en el servidor,
-  // la app se recarga una sola vez para usar los precios nuevos.
-  async function revisarConfigNueva() {
-    try {
-      const res = await fetch("js/config.js", { cache: "no-store" });
-      if (!res.ok) return;
-      const caja = {};
-      new Function("window", await res.text())(caja);
-      const cambio = caja.CONFIG && JSON.stringify(caja.CONFIG) !== JSON.stringify(C);
-      if (!cambio) { sessionStorage.removeItem(ID + "-recarga"); return; }
-      if (sessionStorage.getItem(ID + "-recarga")) return; // ya se intentó: no repetir
-      sessionStorage.setItem(ID + "-recarga", "1");
-      location.reload();
-    } catch (e) { /* sin internet o el visor no lo permite: se sigue con la copia guardada */ }
-  }
 }

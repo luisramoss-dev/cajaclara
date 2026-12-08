@@ -8,7 +8,9 @@
  *    entra la próxima vez que se abra la app con internet.
  *  - Si no hay internet, o la red tarda más de 3 segundos, se usa la copia guardada.
  *    Si la respuesta llega después, igual actualiza la copia para la próxima vez.
- *  - Íconos y letras (fonts/, guardadas dentro del sitio) no cambian: se sirven desde lo guardado.
+ *  - Íconos, letras (fonts/) y fotos de la portada (fotos/) no cambian: se sirven desde lo guardado.
+ *  - SEGURIDAD: solo se atiende y se guarda lo del MISMO origen, y solo respuestas 200.
+ *    Nada de terceros pasa por aquí (la CSP tampoco lo deja cargar).
  *  - La app registra este archivo con updateViaCache "none": el navegador revisa sw.js
  *    en la red cada vez, sin usar copias viejas.
  */
@@ -17,7 +19,7 @@ const CACHE = "cajaclara:" + new URL(self.registration.scope).pathname;
 const ESPERA_RED_MS = 3000;
 const ARCHIVOS = [
   "./", "index.html", "manifest.webmanifest", "css/app.css",
-  "js/config.js", "js/db.js", "js/migraciones.js", "js/demo.js", "js/app.js",
+  "css/portada.css", "js/config.js", "js/db.js", "js/migraciones.js", "js/demo.js", "js/portada.js", "js/app.js",
   "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png",
   "fonts/bricolage-grotesque.woff2", "fonts/atkinson-hyperlegible-400.woff2", "fonts/atkinson-hyperlegible-700.woff2"
 ];
@@ -38,8 +40,8 @@ self.addEventListener("activate", (e) => {
   );
 });
 
-const esDeLaApp = (url) =>
-  url.origin === self.location.origin && !/\/(icons|fonts)\//.test(url.pathname);
+const mismoOrigen = (url) => url.origin === self.location.origin;
+const esDeLaApp = (url) => !/\/(icons|fonts|fotos)\//.test(url.pathname);
 
 // Cada archivo de la app se guarda UNA sola vez, con su dirección sin "?…": nunca hay dos copias
 // del mismo archivo.
@@ -51,7 +53,8 @@ const clave = (req) => {
 };
 
 function guardar(req, res) {
-  if (res && (res.ok || res.type === "opaque")) {
+  // Solo respuestas completas (200) y del mismo origen ("basic"): nunca opacas ni de otros sitios.
+  if (res && res.status === 200 && res.type === "basic") {
     const copia = res.clone();
     caches.open(CACHE).then((c) => c.put(clave(req), copia));
   }
@@ -77,5 +80,6 @@ function guardadoPrimero(req) {
 self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET") return;
   const url = new URL(e.request.url);
+  if (!mismoOrigen(url)) return; // otros sitios: el navegador decide (la CSP los bloquea)
   e.respondWith(esDeLaApp(url) ? redPrimero(e.request) : guardadoPrimero(e.request));
 });
