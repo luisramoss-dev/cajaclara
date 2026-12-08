@@ -9,3 +9,4 @@ propuestas-diseno/
 *.key
 # Registro de la auditoría de seguridad: mapa de debilidades, nunca en el repo público
 .security-audit/
+capturas/
