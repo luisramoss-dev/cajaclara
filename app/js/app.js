@@ -160,6 +160,8 @@
     clearTimeout(tToast);
     tToast = setTimeout(ocultarToast, lista.length ? 5000 : 3000);
   }
+  // Montos de 10 o más caracteres ($9.999.999): letra más chica para que nunca se partan.
+  const largo = (txt) => String(txt).length >= 10 ? " data-largo" : "";
   function ocultarToast() { clearTimeout(tToast); $("#toast").hidden = true; }
 
   function preguntar({ titulo, texto, si, no }) {
@@ -454,14 +456,20 @@
   }
 
   // Punto 9: aviso si pasan N días sin exportar una copia.
+  // 13.2: pasados 7 días sin guardar una copia fuera del celular, aviso arriba que NO se puede
+  // cerrar del todo: "Luego" solo lo encoge a una línea hasta la próxima vez que se abra la app.
+  let avisoEncogido = false;
   function renderAvisoCopia() {
     const ref = S.ultimaExportacion || S.primerUso;
     const dias = ref ? Math.floor((Date.now() - ref) / DIA) : 0;
     const el = $("#aviso-copia");
-    el.hidden = !(ref && dias >= (C.diasAvisoCopia ?? 7));
-    el.textContent = S.ultimaExportacion
-      ? `Hace ${plural(dias, "día", "días")} que no exportas una copia de seguridad. Toca para hacerla.`
-      : `Aún no has exportado una copia de seguridad (${plural(dias, "día", "días")} de uso). Toca para hacerla.`;
+    el.hidden = !(ref && dias >= (C.diasAvisoCopia ?? 7)) || S.vista === "inicio";
+    if (el.hidden) return;
+    el.classList.toggle("corto", avisoEncogido);
+    $("#aviso-copia-txt").textContent = S.ultimaExportacion
+      ? `Hace ${plural(dias, "día", "días")} no guardas una copia`
+      : `Llevas ${plural(dias, "día", "días")} sin guardar una copia`;
+    $("#aviso-copia-sub").textContent = "Si se pierde o se daña el celular, sin copia se pierden los pedidos y los cierres.";
   }
 
   // =====================================================
@@ -900,7 +908,7 @@
     const otra = uno && p0.jornada !== S.jornada ? `, ${esc(etiquetaJornada(p0.jornada))}` : "";
     const cabeza = `<div class="panel-cobro">
         <p>${uno ? `${esc(destinoTxt(p0.destino))}, pedido a las ${hora(p0.creado)}${otra}` : "Una sola transferencia para dos pedidos"}</p>
-        <span class="monto-grande">${fmt(S.pago.total)}</span></div>
+        <span class="monto-grande"${largo(fmt(S.pago.total))}>${fmt(S.pago.total)}</span></div>
       <ul class="renglones">${uno
         ? p0.items.map((i) => `<li><span class="q">${i.cant}</span><span>${esc(i.nombre)}</span><span class="precio">${fmt(i.precio * i.cant)}</span></li>`).join("") + (p0.envio ? `<li><span class="q"></span><span>Envío a domicilio</span><span class="precio">${fmt(p0.envio)}</span></li>` : "")
         : pedidos.map((p) => `<li><span class="q"></span><span>${numero(p.numero)}, ${esc(destinoTxt(p.destino))}, ${hora(p.creado)}</span><span class="precio">${fmt(p.total)}</span></li>`).join("")}</ul>`;
@@ -1275,7 +1283,7 @@
 
       <div class="cartel">
         <h3 class="cartel-tit">${esc(C.restaurante.nombre)}<span>Cierre de caja, ${esc(etiquetaJornada(J).replace("Noche del ", "noche del "))}</span></h3>
-        <p class="cobrado"><small>Cobrado</small><span class="num">${fmt(suma(D.pag))}</span></p>
+        <p class="cobrado"><small>Cobrado</small><span class="num"${largo(fmt(suma(D.pag)))}>${fmt(suma(D.pag))}</span></p>
         <p class="conteo">${plural(nPed, "pedido", "pedidos")}, ${plural(D.pag.length, "pago", "pagos")}${D.anul.length ? `, ${plural(D.anul.length, "anulado", "anulados")}` : ""}</p>
         ${D.pend.length ? `<div class="por-cobrar">
             <p><span>${D.pend.length === 1 ? "1 pedido sin cobrar" : `${D.pend.length} pedidos sin cobrar`}</span><b class="num">${fmt(suma(D.pend))}</b></p>
@@ -1417,10 +1425,10 @@
       <h3>Copia de seguridad</h3>
       <div class="grupo">
         <div class="opcion"><span>Última copia exportada</span><b>${esc(ultima)}</b></div>
-        <div class="opcion"><span>Guardado protegido del navegador</span><b>${S.persistente ? "Activado" : DB.persistente ? "No concedido" : "No disponible"}</b></div>
+        <div class="opcion"><span>Datos protegidos en este celular${S.persistente ? "" : `<small class="nota">El navegador podría borrarlos si se llena la memoria. Instala la app en la pantalla de inicio (menú del navegador → Instalar app) y ábrela desde ahí.</small>`}</span><b class="${S.persistente ? "si" : "no"}">${S.persistente ? "Sí" : "No"}</b></div>
       </div>
       <div class="acciones">
-        <button type="button" class="btn principal" id="exportar">Exportar copia cifrada</button>
+        <button type="button" class="btn principal" id="exportar">Guardar copia cifrada</button>
         <label class="btn archivo">Importar copia<input type="file" accept=".json,application/json" id="input-importar"></label>
       </div>
       <p class="nota">La copia lleva pedidos, pagos y ajustes, cifrada con una clave que eliges al exportar. Puedes incluir las fotos o no. Guárdala fuera del celular, por ejemplo en Drive. Importar reemplaza los datos de este celular; lo de antes queda 7 días en una copia automática.</p>
@@ -1442,6 +1450,13 @@
         <div class="opcion"><span>Dónde se guardan los datos</span><b>${DB.persistente ? "En este celular" : "Solo mientras esté abierta"}</b></div>
       </div>
       <p class="nota">Nombre, logo, color, menú, cuentas y envío se cambian en el archivo de configuración (js/config.js).</p>
+
+      <h3>Novedades${VERSION ? ` de la versión ${esc(VERSION.numero)}` : ""}</h3>
+      ${VERSION && VERSION.novedades.length ? `<ul class="novedades">${VERSION.novedades.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : `<p class="nota">Sin novedades anotadas.</p>`}
+
+      <h3>Ayuda</h3>
+      <button type="button" class="btn ancho" id="reportar">Reportar un problema</button>
+      <p class="nota">${C.soporteWhatsApp ? "Abre WhatsApp con un mensaje para soporte" : "Copia un mensaje para soporte"}: versión, celular y los últimos errores técnicos. No lleva ventas, nombres ni datos de clientes. Lo revisas antes de enviarlo.</p>
 
       ${MODO_DEMO ? `<h3>Demostración</h3>
       <button type="button" class="btn peligro ancho" id="reiniciar">Volver a los datos de ejemplo</button>
@@ -1587,11 +1602,82 @@
     });
     if (!r) return;
     toast("Cifrando la copia…");
-    descargar(await cifrarCopia(await copiaActual(r.fotos), r.clave), `cajaclara-copia-${sello()}.json`);
-    S.ultimaExportacion = Date.now();
-    await DB.fijarAjuste("ultimaExportacion", S.ultimaExportacion);
-    render();
-    toast(r.fotos ? "Copia cifrada exportada, con fotos. Guárdala fuera del celular." : "Copia cifrada exportada. Guárdala fuera del celular.");
+    const nombre = `cajaclara-copia-${sello()}.json`;
+    const datos = await cifrarCopia(await copiaActual(r.fotos), r.clave);
+    const marcar = async (como) => {
+      S.ultimaExportacion = Date.now();
+      await DB.fijarAjuste("ultimaExportacion", S.ultimaExportacion);
+      avisoEncogido = false;
+      render();
+      toast(como + (r.fotos ? " Lleva las fotos." : ""));
+    };
+    const archivo = new File([JSON.stringify(datos)], nombre, { type: "application/json" });
+    if (navigator.canShare && navigator.canShare({ files: [archivo] })) {
+      const compartir = async () => {
+        try {
+          await navigator.share({ files: [archivo], title: "Copia de CajaClara", text: "Copia cifrada de la caja. Se abre con la clave del dueño." });
+          await marcar("Copia enviada.");
+        } catch (e) {
+          if (e && e.name === "AbortError") return toast("No se envió la copia.", [{ texto: "Descargarla", fn: () => { descargar(datos, nombre); marcar("Copia descargada. Pásala a Drive o al correo."); } }]);
+          // El cifrado tardó y el navegador ya no deja compartir sin un toque nuevo.
+          toast("Copia lista.", [{ texto: "Enviar", fn: compartir }, { texto: "Descargar", fn: () => { descargar(datos, nombre); marcar("Copia descargada. Pásala a Drive o al correo."); } }]);
+        }
+      };
+      return compartir();
+    }
+    descargar(datos, nombre);
+    await marcar("Copia descargada. Pásala a Drive o al correo del dueño.");
+  }
+
+  // ----- 15. Reportar un problema: texto técnico, sin datos del negocio -----
+  const VERSION = window.VERSION && Array.isArray(window.VERSION.novedades) ? window.VERSION : null;
+  function celular() {
+    const ua = navigator.userAgent;
+    const so = (ua.match(/Android [\d.]+/) || ua.match(/(iPhone|iPad); CPU OS [\d_]+/) || ua.match(/Windows NT [\d.]+|Mac OS X [\d_]+|Linux/) || ["?"])[0].replace(/_/g, ".");
+    const modelo = (ua.match(/Android [\d.]+; ([^;)]+)/) || [])[1] || "";
+    const nav = (ua.match(/(SamsungBrowser|Edg|OPR|Firefox|CriOS|Chrome|Version)\/[\d]+/) || ["?"])[0].replace("Version", "Safari");
+    return `${so}${modelo && modelo !== "K" ? " · " + modelo : ""} · ${nav}`;
+  }
+  async function textoReporte() {
+    let espacio = "?";
+    try {
+      const e = await navigator.storage.estimate();
+      espacio = `${(e.usage / 1048576).toFixed(1)} MB de ${(e.quota / 1048576 / 1024).toFixed(1)} GB`;
+    } catch (e) { /* sin estimate */ }
+    const errores = window.ERRORES ? ERRORES.leer() : [];
+    return [
+      "Reporte de CajaClara",
+      `Versión: ${VERSION ? VERSION.numero : "?"}`,
+      `Sitio: ${C.sitio}`,
+      `Celular: ${celular()}`,
+      `Pantalla: ${screen.width}x${screen.height}, letra ${Math.round(parseFloat(getComputedStyle(document.documentElement).fontSize) / 16 * 100)} %`,
+      `Instalada: ${matchMedia("(display-mode: standalone)").matches ? "sí" : "no"}`,
+      `Espacio usado: ${espacio}`,
+      `Datos protegidos: ${S.persistente ? "sí" : "no"}`,
+      `Sin internet ahora: ${navigator.onLine ? "no" : "sí"}`,
+      "",
+      errores.length ? `Últimos errores (${errores.length}):` : "Sin errores registrados.",
+      ...errores.slice().reverse().map((x) => `- ${x.fecha} v${x.version} ${x.archivo}:${x.linea} ${x.msg}`),
+      "",
+      "Qué pasó (escríbelo aquí):"
+    ].join("\n");
+  }
+  async function reportarProblema() {
+    const texto = await textoReporte();
+    const num = String(C.soporteWhatsApp || "").replace(/\D/g, "");
+    if (num.length >= 10) {
+      const a = document.createElement("a");
+      a.href = `https://wa.me/${num}?text=${encodeURIComponent(texto)}`;
+      a.target = "_blank"; a.rel = "noopener noreferrer";
+      document.body.append(a); a.click(); a.remove();
+      return;
+    }
+    copiarReporte(texto);
+  }
+  async function copiarReporte(texto) {
+    texto = texto || await textoReporte();
+    try { await navigator.clipboard.writeText(texto); toast("Reporte copiado. Pégalo en un mensaje a soporte."); }
+    catch (e) { await preguntar({ titulo: "Reporte para soporte", texto, si: "Listo", no: "Cerrar" }); }
   }
 
   // Copia automática dentro del celular (almacén "respaldos"): las últimas 5, y ninguna de más de 7 días.
@@ -1826,7 +1912,10 @@
     const d = t.dataset;
     if (d.desbloquear) return desbloquear(d.desbloquear);
     if (SESION.bloqueada) return;
-    if (t.id === "aviso-copia") return irA("ajustes");
+    if (t.id === "aviso-copia-luego") { avisoEncogido = true; return renderAvisoCopia(); }
+    if (t.id === "aviso-copia-si") { if (!duenoVigente() && !await pinDueno("Para guardar una copia")) return; SESION.duenoHasta = Date.now() + INACTIVO_DUENO; return exportarCopia(); }
+    if (t.id === "reportar") return reportarProblema();
+    if (t.id === "copiar-reporte") return copiarReporte();
     if (d.vista) return irA(d.vista);
     if (d.cat != null) return irACategoria(+d.cat);
     if (t.id === "limpiar-busqueda" || t.id === "borrar-busqueda") { S.busqueda = ""; $("#buscar-prod").value = ""; aplicarBusqueda(); $("#buscar-prod").focus(); return; }
@@ -2008,6 +2097,7 @@
       $("#nombre-rest").textContent = "Cierra las otras pestañas de CajaClara para actualizar los datos.";
     });
     $("#nombre-rest").textContent = C.restaurante.nombre;
+    $("#nombre-rest").title = C.restaurante.nombre;
     $("#aviso-memoria").hidden = ok;
     await migrarDatos();
     if (!await DB.ajuste("primerUso", null)) await DB.fijarAjuste("primerUso", Date.now());

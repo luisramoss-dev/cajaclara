@@ -7,8 +7,17 @@ Dónde está la configuración de cada cliente:
                             cajaclara-clientes. Git ignora esta carpeta aquí, así que
                             nunca se sube al repositorio público.
 
-    python construir.py demo              -> docs/            (lo publica GitHub Pages)
-    python construir.py mi-restaurante    -> sitios/mi-restaurante/
+    python construir.py demo                      -> docs/   (lo publica GitHub Pages)
+    python construir.py mi-restaurante --real     -> sitios/mi-restaurante/
+
+Orden de publicación (CLAUDE.md, "Actualizaciones sin romper el negocio"):
+  1. Primero el demo con la versión nueva. Se prueba uno o dos días.
+  2. Después cada restaurante, aparte y con la orden explícita --real. construir.py se niega
+     si el demo (docs/) no tiene ya la misma versión, o si falta --real.
+  Publicar a los restaurantes en la mañana, nunca en su horario de trabajo (noche).
+
+La versión y las novedades salen de CAMBIOS.md (la primera sección "## x.y.z · fecha")
+y quedan en js/version.js; la app las muestra en Ajustes → Novedades.
 
 Revisa que la configuración sea segura antes de armar:
   - El sitio "demo" debe tener datosDemo: true.
@@ -65,6 +74,8 @@ def revisar(cliente, texto):
         d = dominio.group(1).lower()
         if not re.fullmatch(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+", d):
             fallar(f'dominio "{d}" no es válido. Ejemplo: caja.mirestaurante.com')
+        if not re.search(r'^\s*soporteWhatsApp:\s*"\d{10,15}"', texto, re.M):
+            print(f'AVISO: "{cliente}" no tiene soporteWhatsApp: "57300…". "Reportar un problema" solo copiará el texto.')
         if d.endswith("github.io"):
             fallar(f'dominio "{d}" es compartido con el demo y otros sitios. Usa un subdominio propio o un proyecto de Cloudflare Pages.')
         return d
@@ -90,6 +101,32 @@ HEADERS = f"""/*
 /js/*
   Cache-Control: no-cache
 """
+
+
+def version_actual():
+    """Lee la primera sección de CAMBIOS.md: número, fecha y novedades (líneas "- ")."""
+    texto = (RAIZ / "CAMBIOS.md").read_text(encoding="utf-8")
+    m = re.search(r"^## (\d+\.\d+\.\d+)\s*·\s*(.+)$", texto, re.M)
+    if not m:
+        fallar('CAMBIOS.md no tiene una sección "## 1.2.3 · fecha"')
+    resto = texto[m.end():]
+    fin = re.search(r"^## ", resto, re.M)
+    novedades = re.findall(r"^- (.+)$", resto[:fin.start()] if fin else resto, re.M)
+    return m.group(1), m.group(2).strip(), novedades
+
+
+def version_js(numero, fecha, novedades):
+    import json
+    datos = {"numero": numero, "fecha": fecha, "novedades": novedades}
+    nl = chr(10)
+    return ("// Generado por construir.py desde CAMBIOS.md. No editar a mano." + nl
+            + f"window.VERSION = {json.dumps(datos, ensure_ascii=False, indent=1)};" + nl)
+
+
+def version_del_demo():
+    f = RAIZ / "docs" / "js" / "version.js"
+    m = re.search(r'"numero":\s*"([^"]+)"', f.read_text(encoding="utf-8")) if f.is_file() else None
+    return m.group(1) if m else None
 
 
 def fotos_demo(origen, destino):
@@ -123,7 +160,16 @@ def carpeta_de(cliente):
     return PRIVADOS / cliente
 
 
-def construir(cliente):
+def construir(cliente, real=False):
+    numero, fecha, novedades = version_actual()
+    if cliente != "demo":
+        if not real:
+            fallar(f'"{cliente}" es un restaurante real. Se publica aparte y con orden explícita: '
+                   f"python construir.py {cliente} --real")
+        demo = version_del_demo()
+        if demo != numero:
+            fallar(f"el demo tiene la versión {demo or 'ninguna'} y CAMBIOS.md dice {numero}. "
+                   "Publica primero el demo (python construir.py demo), pruébalo uno o dos días y después los restaurantes.")
     carpeta = carpeta_de(cliente)
     config = carpeta / "config.js"
     if not config.is_file():
@@ -144,23 +190,30 @@ def construir(cliente):
     if cliente == "demo" and (carpeta / "fotos").is_dir():
         fotos_demo(carpeta / "fotos", destino / "fotos")
 
+    (destino / "js" / "version.js").write_text(version_js(numero, fecha, novedades), encoding="utf-8")
+
     # Versión en index.html (?v=): cambia en cada construcción.
-    version = time.strftime("%Y%m%d%H%M")
+    version = numero + "-" + time.strftime("%Y%m%d%H%M")
     indice = destino / "index.html"
-    indice.write_text(re.sub(r"\?v=[\w.]+", f"?v={version}", indice.read_text(encoding="utf-8")), encoding="utf-8")
+    indice.write_text(re.sub(r"\?v=[\w.-]+", f"?v={version}", indice.read_text(encoding="utf-8")), encoding="utf-8")
 
     if cliente == "demo":
         (destino / ".nojekyll").write_text("")  # GitHub Pages sirve los archivos tal cual
     else:
         (destino / "_headers").write_text(HEADERS, encoding="utf-8")
         (destino / "CNAME").write_text(dominio + "\n", encoding="utf-8")
-    print(f"Listo: {destino.relative_to(RAIZ)}/ ({cliente})")
+    print(f"Listo: {destino.relative_to(RAIZ)}/ ({cliente}, versión {numero})")
+    if cliente == "demo":
+        print(f"Siguiente: git commit, git tag v{numero} y git push --tags. Los restaurantes, en uno o dos días.")
+    else:
+        print("Recuerda: publícalo en la mañana, no en el horario del restaurante.")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    args = [a for a in sys.argv[1:] if a != "--real"]
+    if len(args) != 1:
         print(__doc__)
         privados = sorted(p.name for p in PRIVADOS.iterdir() if p.is_dir() and not p.name.startswith(".")) if PRIVADOS.is_dir() else []
         print("Clientes: demo" + "".join(", " + c for c in privados))
         sys.exit(1)
-    construir(sys.argv[1])
+    construir(args[0], real="--real" in sys.argv[1:])

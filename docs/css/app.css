@@ -17,8 +17,8 @@ TOQUE    Todo lo que se toca responde al poner el dedo: scale(.97) y fondo más 
 @font-face{font-family:"Atkinson Hyperlegible";src:url("../fonts/atkinson-hyperlegible-400.woff2") format("woff2");font-weight:400;font-display:swap}
 @font-face{font-family:"Atkinson Hyperlegible";src:url("../fonts/atkinson-hyperlegible-700.woff2") format("woff2");font-weight:700;font-display:swap}
 /* Respaldo con las mismas medidas: mientras llega la letra, nada salta (size-adjust). */
-@font-face{font-family:"Bricolage respaldo";src:local("Arial");size-adjust:96%;ascent-override:96%;descent-override:26%;line-gap-override:0%}
-@font-face{font-family:"Atkinson respaldo";src:local("Arial");size-adjust:104%;ascent-override:92%;descent-override:24%;line-gap-override:0%}
+@font-face{font-family:"Bricolage respaldo";src:local("Arial Bold"),local("Arial-BoldMT"),local("Arial");font-weight:800;size-adjust:90%;ascent-override:103%;descent-override:30%;line-gap-override:0%}
+@font-face{font-family:"Atkinson respaldo";src:local("Arial");size-adjust:100%;ascent-override:95%;descent-override:29%;line-gap-override:0%}
 
 :root{
   color-scheme:dark;
@@ -71,10 +71,23 @@ button:active:not(:disabled),.btn:active,label.btn:active,summary:active{transfo
   box-shadow:0 0 0 2px var(--noche),0 0 0 4px var(--marca),0 0 18px color-mix(in srgb,var(--marca) 32%,transparent)}
 .logo{flex:none;width:32px;height:32px;border-radius:var(--r1);display:grid;place-items:center;background:color-mix(in srgb,var(--marca-tinta) 14%,transparent);font:800 var(--t15)/1 var(--disp);overflow:hidden}
 .logo img{width:100%;height:100%;object-fit:cover}
-.top h1{margin:0;font:800 clamp(1.0625rem,5vw,1.3125rem)/1.1 var(--disp);text-wrap:balance}
+.top h1{margin:0;font:800 clamp(1.0625rem,5vw,1.3125rem)/1.1 var(--disp);text-wrap:balance;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .sub{flex:0 1 7.5rem;margin:0;color:var(--luz-2);font-size:var(--t15);line-height:1.2;text-align:right}
 .aviso-memoria{margin:var(--e2) 0 0;padding:var(--e2) var(--e3);border-radius:var(--r1);background:color-mix(in srgb,var(--mal) 18%,var(--marco));font-size:var(--t15)}
-.aviso-copia{display:block;width:100%;min-height:var(--toque);margin:var(--e2) 0 0;padding:var(--e2) var(--e3);border-radius:var(--r2);border:1px solid var(--marca-viva);background:var(--marco);font-size:var(--t15);font-weight:700;text-align:left}
+.aviso-copia{margin:var(--e2) 0 0;padding:var(--e3);border-radius:var(--r2);background:color-mix(in srgb,var(--mal) 16%,var(--marco));box-shadow:inset 0 0 0 1.5px var(--mal)}
+.aviso-copia p{margin:0 0 var(--e3);font-size:var(--t15)}
+.aviso-copia b{display:block;font:800 var(--t17)/1.2 var(--disp)}
+.aviso-copia span{display:block;margin-top:var(--e1);color:var(--luz-2)}
+.aviso-copia-acc{display:flex;flex-wrap:wrap;gap:var(--e2)}
+.aviso-copia-acc .principal{flex:1 1 12rem}
+.aviso-copia.corto{display:flex;align-items:center;gap:var(--e3);padding:var(--e2) var(--e3)}
+.aviso-copia.corto p{flex:1 1 auto;min-width:0;margin:0}
+.aviso-copia.corto b{font-size:var(--t15)}
+.aviso-copia.corto span,.aviso-copia.corto #aviso-copia-luego{display:none}
+.aviso-copia.corto .aviso-copia-acc .principal{flex:0 0 auto;min-height:var(--toque);padding:0 var(--e3)}
+.opcion b.si{color:var(--ok)}.opcion b.no{color:var(--mal)}
+.novedades{margin:0;padding:0 0 0 var(--e4);display:grid;gap:var(--e2)}
+.novedades li{line-height:1.45}
 .franja-demo{margin:calc(-1 * var(--e2) - var(--safe-t)) calc(-1 * var(--e3)) var(--e2);padding:calc(var(--e1) + var(--safe-t)) var(--e3) var(--e1);background:repeating-linear-gradient(-45deg,var(--marco-2) 0 10px,var(--marco) 10px 20px);border-bottom:2px solid var(--marca);color:var(--luz);font-weight:700;font-size:var(--t15);text-align:center}
 
 /* ---------- Contenido ---------- */
@@ -122,7 +135,8 @@ small.nota,.opcion .nota{display:block;margin:2px 0 0}
 .etq-mp{flex:none;align-self:center;width:4.6rem;margin:0;font-size:var(--t15);line-height:1.15;font-weight:700;color:var(--luz-2)}
 .mp{position:relative;flex:none;display:flex;align-items:center;gap:var(--e2);max-width:12rem;min-height:52px;padding:6px var(--e3) 6px var(--e2);border:0;border-radius:var(--r2);background:var(--marco);text-align:left;line-height:1.15}
 .mp .dibujo{flex:none;width:26px;height:26px;color:var(--marca-viva)}
-.mp .n{font-size:var(--t15);font-weight:700}
+.mp .n{font-size:var(--t15);font-weight:700;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.mp .precio{white-space:nowrap}
 .mp .precio{font-size:var(--t15);color:var(--luz-2)}
 .mp.sel{box-shadow:inset 0 0 0 2px var(--marca-viva)}
 .mp .cant{top:-6px;right:-4px}
@@ -139,7 +153,7 @@ small.nota,.opcion .nota{display:block;margin:2px 0 0}
 .prod .img .dibujo{width:26px;height:26px;color:var(--luz)}
 .prod .img.con-foto{width:100%;height:46px;background:var(--marco-2);overflow:hidden}
 .prod .img img{width:100%;height:100%;object-fit:cover}
-.prod .n{font-weight:700;font-size:var(--t15);line-height:1.15}
+.prod .n{font-weight:700;font-size:var(--t15);line-height:1.15;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere}
 .prod .precio{margin-top:auto;font-size:var(--t18);line-height:1.05}
 .prod.sel{background:var(--marco-2);box-shadow:inset 0 0 0 2px var(--marca-viva)}
 .cant{position:absolute;top:5px;right:5px;min-width:26px;height:26px;padding:0 7px;border-radius:var(--rr);background:var(--marca);color:var(--marca-tinta);font:800 var(--t15)/26px var(--disp);text-align:center;font-variant-numeric:tabular-nums}
@@ -378,6 +392,9 @@ body.en-inicio main{padding-bottom:40px}
 .acciones-hoja .btn.peligro{background:transparent}
 /* El monto a cobrar: coral mientras está por cobrar, verde al confirmar */
 .panel-cobro{border-radius:var(--r3);padding:var(--e3) var(--e4) var(--e4);background:color-mix(in srgb,var(--mal) 16%,var(--marco));box-shadow:inset 0 0 0 2px var(--mal);transition:background-color 250ms var(--sale),box-shadow 250ms var(--sale)}
+.panel-cobro,.cartel{container-type:inline-size}
+.monto-grande,.cobrado .num{white-space:nowrap}
+.monto-grande[data-largo],.cobrado .num[data-largo]{font-size:min(3.25rem,calc(100cqi / 6.6))}
 .panel-cobro p{margin:0;font-size:var(--t15);font-weight:700;color:var(--luz-2)}
 .monto-grande{display:block;margin-top:var(--e1);font:800 clamp(2.875rem,15vw,3.875rem)/1 var(--disp);letter-spacing:-.03em;font-variant-numeric:tabular-nums;color:var(--luz);text-shadow:0 0 22px color-mix(in srgb,var(--mal) 30%,transparent)}
 .panel-cobro.pagado{background:color-mix(in srgb,var(--ok) 18%,var(--marco));box-shadow:inset 0 0 0 2px var(--ok)}
@@ -486,4 +503,10 @@ body.bloqueada{overflow:hidden}
   .fijo-abajo{background:var(--noche)}
   .cats,.fila-mp{-webkit-mask:none;mask:none}
   .rotulo,.btn.principal,.tira .total,.cobrado .num,.monto-grande,.estado-caja.cuadra .estado-tit{box-shadow:none;text-shadow:none}
+}
+
+/* Escritorio y tableta: encabezado y barra de abajo alineados con la columna del contenido */
+@media (min-width:800px){
+  .top{padding-inline:calc((100% - 760px) / 2 + var(--e3))}
+  .tabs{padding-inline:calc((100% - 760px) / 2 + var(--e1))}
 }

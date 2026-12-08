@@ -17,7 +17,9 @@
 <!-- La versión (?v=) se sube en cada publicación: el celular nunca mezcla archivos viejos y nuevos. -->
 <link rel="stylesheet" href="css/app.css?v=2026.12.08">
 <link rel="stylesheet" href="css/portada.css?v=2026.12.08">
+<script src="js/errores.js?v=2026.12.08" defer></script>
 <script src="js/config.js?v=2026.12.08" defer></script>
+<script src="js/version.js?v=2026.12.08" defer></script>
 <script src="js/db.js?v=2026.12.08" defer></script>
 <script src="js/migraciones.js?v=2026.12.08" defer></script>
 <script src="js/demo.js?v=2026.12.08" defer></script>
@@ -35,7 +37,10 @@
     <div class="rotulo"><span class="logo" id="logo" aria-hidden="true"></span><h1 id="nombre-rest">Cargando…</h1></div>
     <p id="jornada" class="sub"></p>
   </div>
-  <button type="button" id="aviso-copia" class="aviso-copia" hidden></button>
+  <div id="aviso-copia" class="aviso-copia" role="status" hidden>
+    <p><b id="aviso-copia-txt"></b><span id="aviso-copia-sub"></span></p>
+    <div class="aviso-copia-acc"><button type="button" class="btn principal" id="aviso-copia-si">Guardar copia ahora</button><button type="button" class="btn sec" id="aviso-copia-luego">Luego</button></div>
+  </div>
   <p id="aviso-memoria" class="aviso-memoria" hidden>Este navegador no deja guardar datos: lo que registres se pierde al cerrar. En el celular, ábrela desde el navegador.</p>
 </header>
 

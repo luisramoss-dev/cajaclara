@@ -19,7 +19,7 @@ const CACHE = "cajaclara:" + new URL(self.registration.scope).pathname;
 const ESPERA_RED_MS = 3000;
 const ARCHIVOS = [
   "./", "index.html", "manifest.webmanifest", "css/app.css",
-  "css/portada.css", "js/config.js", "js/db.js", "js/migraciones.js", "js/demo.js", "js/portada.js", "js/app.js",
+  "css/portada.css", "js/errores.js", "js/config.js", "js/version.js", "js/db.js", "js/migraciones.js", "js/demo.js", "js/portada.js", "js/app.js",
   "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png",
   "fonts/bricolage-grotesque.woff2", "fonts/atkinson-hyperlegible-400.woff2", "fonts/atkinson-hyperlegible-700.woff2"
 ];

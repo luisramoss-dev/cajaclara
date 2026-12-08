@@ -48,6 +48,10 @@ window.CONFIG = {
   // Días sin exportar una copia de seguridad antes de mostrar el aviso.
   diasAvisoCopia: 7,
 
+  // WhatsApp de soporte para "Reportar un problema" (Ajustes), con indicativo: "573001234567".
+  // En el demo va vacío: el botón solo copia el texto del reporte.
+  soporteWhatsApp: "",
+
   // CUENTAS DONDE LLEGA LA PLATA DEL NEGOCIO.
   // El cierre se cuadra por cuenta, contra lo que dice cada app del banco.
   // Si el cliente paga desde Daviplata o por Bre-B a la cuenta Nequi del negocio,

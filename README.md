@@ -25,11 +25,42 @@ sitios/<cliente>/       sitio de un restaurante ya armado (no se guarda en git)
 Cada sitio usa su propio nombre (`sitio` en config.js) para guardar sus datos y su copia sin internet,
 así el demo y los restaurantes nunca se mezclan aunque compartan el mismo dominio github.io.
 
-## Cambiar el código o el demo
+## Cambiar el código o el demo (publicar una versión)
 
 1. Cambiar archivos en `app/` (código) o en `clientes/demo/config.js` (menú, colores del demo).
-2. `python construir.py demo`
-3. `git add -A`, `git commit -m "..."` y `git push`. GitHub Pages publica `docs/` en uno o dos minutos.
+2. Escribir la versión nueva ARRIBA en `CAMBIOS.md` (`## 1.2.0 · fecha`) con sus novedades en
+   palabras del dueño ("Ahora puedes…"). La app las muestra en Ajustes → Novedades.
+3. `python construir.py demo` (pone la versión en `docs/js/version.js` y en los `?v=`).
+4. Hacer la prueba de restauración (`pruebas/RESTAURACION.md`).
+5. `git add -A`, `git commit -m "..."`, `git tag v1.2.0` y `git push && git push --tags`.
+   GitHub Pages publica `docs/` en uno o dos minutos.
+6. Uno o dos días después, si el demo anda bien, los restaurantes: `python construir.py <cliente> --real`
+   (se niega si el demo no tiene ya esa versión). Publicarlos en la mañana, nunca de noche.
+
+## Volver a la versión anterior en minutos
+
+Cada versión publicada tiene su etiqueta (`git tag` las lista: v1.0.0, v1.1.0…).
+
+**Demo (GitHub Pages)**, sin borrar historia:
+
+```
+git checkout v1.0.0 -- docs          # trae los archivos publicados de esa versión
+git commit -m "Volver el demo a v1.0.0"
+git push
+```
+
+En uno o dos minutos Pages sirve la versión vieja. Los celulares la toman la próxima vez que abran
+la app con internet. Los datos NO se tocan: viven en cada celular, no en el sitio.
+Para volver a la nueva: `git checkout v1.1.0 -- docs`, commit y push.
+
+**Un restaurante**: `git checkout v1.0.0 -- app CAMBIOS.md`, `python construir.py demo` y
+`python construir.py <cliente> --real`, subir `sitios/<cliente>/` a su proyecto, y después
+`git checkout main -- app CAMBIOS.md docs` para dejar la copia de trabajo como estaba.
+En Cloudflare Pages también se puede: proyecto → Deployments → la publicación anterior → "Rollback".
+
+Ojo: si una versión cambió el formato de los datos (migración), la anterior puede no entenderlos.
+Por eso cada migración hace antes una copia automática dentro del celular (Ajustes → Copias automáticas),
+y ninguna migración borra datos.
 
 ## Crear el sitio de un restaurante (ejemplo: `mi-restaurante`)
 

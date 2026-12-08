@@ -2,3 +2,10 @@ sitios/
 clientes-privados/
 __pycache__/
 propuestas-diseno/
+# Secretos: nunca al repositorio (ver SEGURIDAD.md)
+.env
+.env.*
+*.pem
+*.key
+# Registro de la auditoría de seguridad: mapa de debilidades, nunca en el repo público
+.security-audit/

@@ -1,0 +1,66 @@
+{
+ "app": "CajaClara",
+ "formato": 1,
+ "exportado": "2026-11-21T03:00:00.000Z",
+ "pedidos": [
+  {
+   "id": 1,
+   "jornada": "2026-11-20",
+   "numero": 1,
+   "creado": 1795226400000,
+   "destino": {
+    "tipo": "llevar",
+    "mesa": null
+   },
+   "items": [
+    {
+     "id": "h-doble",
+     "nombre": "Hamburguesa doble carne",
+     "precio": 26000,
+     "cant": 1
+    }
+   ],
+   "total": 26000,
+   "estado": "pagado",
+   "pago": {
+    "medio": "nequi",
+    "cajero": "andrea",
+    "hora": 1795226460000,
+    "fotoId": null
+   }
+  },
+  {
+   "id": 2,
+   "jornada": "2026-11-20",
+   "numero": 2,
+   "creado": 1795226401000,
+   "destino": {
+    "tipo": "mesa",
+    "mesa": 4
+   },
+   "items": [
+    {
+     "id": "j-limonada",
+     "nombre": "Limonada natural",
+     "precio": 5000,
+     "cant": 2
+    }
+   ],
+   "total": 10000,
+   "estado": "pendiente",
+   "pago": null
+  }
+ ],
+ "ajustes": [
+  {
+   "clave": "cajeros",
+   "valor": [
+    {
+     "id": "andrea",
+     "nombre": "Andrea",
+     "activo": true
+    }
+   ]
+  }
+ ]
+}
